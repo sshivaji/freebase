@@ -1,0 +1,104 @@
+name: Freebase checks
+
+# Standalone checks only; no publishing or deployment.
+'on':
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freebase-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # WebKit's complete suite takes about 25 minutes on the Linux runner,
+    # before the separate production workflows. Individual tests keep 60 s.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      FREEBASE_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install pinned dependencies and engine assets
+        run: npm ci
+      - name: Unit checks
+        run: npm test
+      - name: Native and WASM agreement
+        if: matrix.browser == 'chromium'
+        run: npm run test:scoutfish-native
+      - name: Build standalone static application
+        run: npm run build
+      - name: Install browser and system dependencies
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser regression
+        run: npx playwright test --reporter=line,html
+      - name: Production workflows
+        env:
+          FREEBASE_TEST_PREVIEW: '1'
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-production-report
+        run: >-
+          npx playwright test tests/workspace.spec.ts tests/chessbase13-audit.spec.ts tests/trash.spec.ts tests/engine-workspace.spec.ts tests/annotation-symbols.spec.ts tests/edit-history.spec.ts tests/resume-game.spec.ts tests/print.spec.ts tests/scout-search.spec.ts tests/preparation.spec.ts
+          --grep 'local import, variation|real browser Stockfish|ChessBase CBH|ChessBase 13 .*UI import|fixture retains annotations|Trash public workflow|locked analysis survives|save engine line|insert best move|move and position symbols|annotation shortcuts|expanded undo|resume (reopens|starts fresh|leaves unsaved|respects)|mark a diagram|pattern builder opens|Preparation public workflow'
+          --reporter=line,html
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-results-${{ matrix.browser }}
+          path: |
+            playwright-report/
+            playwright-production-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+  desktop-platforms:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      FREEBASE_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install chromium
+      - name: Native browser database and preparation workflows
+        run: npx playwright test tests/preparation.spec.ts tests/statistics.spec.ts tests/opening-names.spec.ts tests/twic-download.spec.ts --reporter=line,html
+      - name: Static build preparation workflow
+        env:
+          FREEBASE_TEST_PREVIEW: '1'
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-production-report
+        run: npx playwright test tests/preparation.spec.ts --grep 'Preparation public workflow' --reporter=line,html
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: platform-results-${{ matrix.os }}
+          path: |
+            playwright-report/
+            playwright-production-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14

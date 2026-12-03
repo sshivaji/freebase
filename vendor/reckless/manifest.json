@@ -1,0 +1,72 @@
+{
+  "name": "Reckless 0.10.0-dev",
+  "commit": "a6fa482c7d46fb81831573f10be396f20a5efdb5",
+  "license": "AGPL-3.0",
+  "sourceUrl": "https://codeload.github.com/codedeliveryservice/Reckless/tar.gz/a6fa482c7d46fb81831573f10be396f20a5efdb5",
+  "sourceSha256": "3a26c1275886a746089a369f1e12c16ff2c098a98c279f2f19e5262250c4506f",
+  "networkUrl": "https://github.com/codedeliveryservice/RecklessNetworks/releases/download/networks/v60-7f587dfb.nnue",
+  "networkSha256": "7f587dfb1fe5d74d53909328afa6fd51650c8c7f45907602db7fbb1e52948c61",
+  "rust": "1.94.0",
+  "wasmBindgen": "0.2.123",
+  "target": "wasm32-unknown-unknown",
+  "rustflags": [
+    "-C",
+    "target-feature=+simd128",
+    "--remap-path-prefix=<source>=reckless"
+  ],
+  "wasmSha256": "e658bd4fbddb128a0342f9d23172f835c1a05986e3c83d8fbd8b119df48ed0c4",
+  "files": [
+    {
+      "name": "LICENSE-APACHE-wasm-bindgen.txt",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "name": "LICENSE-MIT-wasm-bindgen.txt",
+      "bytes": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "name": "LICENSE-Reckless.txt",
+      "bytes": 34523,
+      "sha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
+    },
+    {
+      "name": "reckless-a6fa482c.js",
+      "bytes": 13217,
+      "sha256": "f074b6d9c11429d30386d87c74431a6decec5c469cd3f1a64519590e828fd05f"
+    },
+    {
+      "name": "reckless-a6fa482c.wasm.part0",
+      "bytes": 20971520,
+      "sha256": "8d14072dc09891ac2cba7ff0a55ef7a36b01eae5dd41a0f68cf55873a8eae47e"
+    },
+    {
+      "name": "reckless-a6fa482c.wasm.part1",
+      "bytes": 20971520,
+      "sha256": "7454d49087f4994e527cc5dc73efe3df199d2c1cd10cb569d1b4034530d92939"
+    },
+    {
+      "name": "reckless-a6fa482c.wasm.part2",
+      "bytes": 20971520,
+      "sha256": "63c4d944e0c090c5e7ea7d8192e1ba83621da66a0401b88dc73e450e699d00cd"
+    },
+    {
+      "name": "reckless-a6fa482c.wasm.part3",
+      "bytes": 1538901,
+      "sha256": "836f3ca102490aeab7fd2915c29191f0965c8a4ba49da7e77e2938df9282ffe6"
+    }
+  ],
+  "archives": [
+    {
+      "name": "reckless-browser.tar.gz",
+      "bytes": 44595981,
+      "sha256": "9921c09c5b5a1ee3607f5f2fc2512688e3d08ce48a1c758ffe0028b3a10544da"
+    },
+    {
+      "name": "reckless-corresponding-source.tar.gz",
+      "bytes": 55008262,
+      "sha256": "7f37e5f32ac9ea0ec28dbe84ac69123e0ed2c52324260b97fe22fce097a1150b"
+    }
+  ]
+}

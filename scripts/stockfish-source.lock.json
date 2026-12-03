@@ -1,0 +1,31 @@
+{
+  "npmPackage": "stockfish@18.0.7",
+  "sourceCommit": "32d4b5ae40c01db88219bfbe2b82dbe6dec93832",
+  "provenance": "The npm gitHead identifies this source commit. Its package.json says 18.0.6; npm metadata supplies the published 18.0.7 version. Both single-thread JS/WASM pairs were rebuilt byte-for-byte on Linux using Emscripten 3.1.7 and UglifyJS 3.19.0; rebuild.json records the environment and checksums.",
+  "files": [
+    {
+      "name": "stockfish-js-source.tar.gz",
+      "url": "https://codeload.github.com/nmrugg/stockfish.js/tar.gz/32d4b5ae40c01db88219bfbe2b82dbe6dec93832",
+      "bytes": 587407,
+      "sha256": "fb61edd92d3d007eabab1ef6175b58c61be809390ac10366f1f89828b56ddc42"
+    },
+    {
+      "name": "nn-9067e33176e8.nnue",
+      "url": "https://tests.stockfishchess.org/api/nn/nn-9067e33176e8.nnue",
+      "bytes": 6617595,
+      "sha256": "9067e33176e8c5edb7aa8db6a3aedd012f84a1f39872e86357c6c2d0993f314d"
+    },
+    {
+      "name": "nn-c288c895ea92.nnue",
+      "url": "https://media.githubusercontent.com/media/official-stockfish/networks/3cf619c05282de3378660a326f2c8e94f14accde/nn-c288c895ea92.nnue",
+      "bytes": 108919594,
+      "sha256": "c288c895ea924429ea9092e3f36b2b3c1f00f2a3a4c759ff7e57e79e3b43e4a7"
+    },
+    {
+      "name": "nn-37f18f62d772.nnue",
+      "url": "https://raw.githubusercontent.com/official-stockfish/networks/3cf619c05282de3378660a326f2c8e94f14accde/nn-37f18f62d772.nnue",
+      "bytes": 3519630,
+      "sha256": "37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "sourceCommit": "32d4b5ae40c01db88219bfbe2b82dbe6dec93832",
+  "npmPackage": "stockfish@18.0.7",
+  "checkedAt": "2026-10-18",
+  "platform": "Linux x86_64, Ubuntu 24.04",
+  "tools": { "emscripten": "3.1.7", "uglify-js": "3.19.0", "node": "24.19.0", "java": "21.0.12.1", "make": "4.3" },
+  "files": [
+    { "name": "stockfish-18-lite-single.js", "bytes": 20670, "sha256": "2278005057f381491f1c9bb3e44c9f5920b3a00bef9759e33cc6582769a1f1fe" },
+    { "name": "stockfish-18-lite-single.wasm", "bytes": 7295411, "sha256": "a8fbc05ec6920b56d7485826dcb02c5ffd2826bcbf751cf973046f237a9096f1" },
+    { "name": "stockfish-18-single.js", "bytes": 20569, "sha256": "0c745dded6825d54a925095aa2698b38d95895b02e4c3560e9dc4e2af36163af" },
+    { "name": "stockfish-18-single.wasm", "bytes": 112992459, "sha256": "f611ac05ddb248fe975a4f180ac9fec7f7fb650f8f17f5fe4230fcc0fe6419c7" }
+  ]
+}

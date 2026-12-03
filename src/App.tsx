@@ -1,0 +1,2805 @@
+import { PatternSearch } from "./PatternSearch";
+import { StatisticsPanel } from "./StatisticsPanel";
+import { PreparationPanel } from "./PreparationPanel";
+import { TrainingDialog } from "./TrainingDialog";
+import { PlayDialog } from "./PlayDialog";
+import { useDialogFocus } from "./useDialogFocus";
+import { HeaderEditDialog, type HeaderEditScope } from "./HeaderEditDialog";
+import { TrashDialog } from "./TrashDialog";
+import { DuplicateDialog } from "./DuplicateDialog";
+import type { HeaderChange, HeaderEditResult } from "./header-edit";
+import type { DatabaseStats } from "./statistics";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Board } from "./Board";
+import { hasDiagram, toggleDiagram, withDrawings } from "./annotations";
+import { AnnotationSymbols } from "./AnnotationSymbols";
+import { replaceAnnotation, type AnnotationKind } from "./nags";
+import { PrintDialog, PrintCollectionDialog, type PrintSelection } from "./PrintDialog";
+import { SavedSearches } from "./SavedSearches";
+import { PositionSetup } from "./PositionSetup";
+import { OpeningName } from "./OpeningName";
+import { Notation } from "./Notation";
+import { rememberEdit, restoreEdit, boundEditHistory, savedEditHistoryLimits, saveEditHistoryLimits, EDIT_HISTORY_COUNTS, EDIT_HISTORY_MEMORY, editTree, lineToPosition, mergeAnalyses, type EditState, type TreeEdit, type EditHistoryLimits } from "./editor";
+import { EnginePanel, type EngineOrigin } from "./EnginePanel";
+import { CandidateMove } from "./EngineMove";
+import { DatabaseClient, type Progress } from "./database";
+import { isReferenceDatabase, workingDatabase } from "./database-policy";
+import { TwicDownload, disableTwicDownload } from "./TwicDownload";
+import { BrowserEngine, ENGINES, engineName, type EngineMode } from "./engine";
+import { analyzeGame, analysisMoves, type AnalysisOptions } from "./analysis";
+import { insertEngineLine, insertEngineMove } from "./engine-line";
+import {
+  blankGame,
+  parseGame,
+  splitGames,
+  serializeGame,
+  playMove,
+  positionKey,
+  pathTo,
+  chessAt,
+  positionStatus,
+  hasSearchFilters,
+  mainline,
+  moveLabel,
+  materialKey,
+  pawnKey,
+  DEMO_PGN,
+  type GameTree,
+  type GameRecord,
+  type Library,
+  type Search,
+} from "./model";
+import { listDrafts, saveDraft, removeDraft, type Draft } from "./drafts";
+import { download, errorText } from "./helpers";
+import { convertChessBase, convertEpd, type EpdConversion } from "./converters";
+import { positionEpd } from "./epd";
+import { buildBook, type BookBuildOptions } from "./book-builder";
+import { BookPanel } from "./BookPanel";
+import { EvaluationChart } from "./EvaluationChart";
+import type { NavigationRequest } from "./game-navigation";
+import { readGameBookmark, saveGameBookmark, bookmarkPosition, restoreBookmarkPosition, type GameBookmark } from "./resume-game";
+import { gameColumns, type GameSort } from "./game-sort";
+import { FigurineMove } from "./FigurineMove";
+import { gameSources, type OnlineProvider } from "./online-import";
+import lichessIcon from "./assets/providers/lichess.svg";
+import chesscomIcon from "./assets/providers/chesscom.svg";
+
+const db = new DatabaseClient();
+interface Workspace extends EditState {
+  record: GameRecord | null;
+  dirty: boolean;
+  preferred: Record<number, number>;
+}
+type Row = Omit<GameRecord, "pgn" | "positions" | "fingerprint">;
+const fresh = (): Workspace => ({
+  tree: blankGame(),
+  current: 0,
+  record: null,
+  dirty: false,
+  preferred: {},
+});
+const emptySearch: Search = {};
+
+export function App() {
+  const [recoverable, setRecoverable] = useState<Draft[]>([]);
+  const [recoveryStatus, setRecoveryStatus] = useState("");
+  const [editHistoryLimits, setEditHistoryLimits] = useState(savedEditHistoryLimits);
+  const editHistoryRef = useRef(editHistoryLimits);
+  editHistoryRef.current = editHistoryLimits;
+  const changeEditHistoryLimits = (limits: EditHistoryLimits) => {
+    saveEditHistoryLimits(limits);
+    setEditHistoryLimits(limits);
+    setWorkspaces((all) => Object.fromEntries(Object.entries(all).map(([id, workspace]) =>
+      [id, { ...workspace, ...boundEditHistory(workspace.undo || [], workspace.redo || [], limits) }])));
+  };
+  const draftIds = useRef<Record<string, string>>({});
+  const draftTrees = useRef<Record<string, GameTree>>({});
+  const draftQueue = useRef(Promise.resolve());
+  const [libraries, setLibraries] = useState<Library[]>([]),
+    [active, setActive] = useState(""),
+    [workspaces, setWorkspaces] = useState<Record<string, Workspace>>({});
+  const [workingDatabaseId, setWorkingDatabaseId] = useState(() => {
+    try { return localStorage.getItem("freebase.workingDatabase") || ""; } catch { return ""; }
+  });
+  const chooseWorkingDatabase = (id: string) => {
+    setWorkingDatabaseId(id);
+    try { localStorage.setItem("freebase.workingDatabase", id); } catch { /* Session choice still works. */ }
+  };
+  const [saving, setSaving] = useState(false), savingRef = useRef(false);
+  const ws = workspaces[active] || fresh(),
+    wsRef = useRef(ws),
+    activeRef = useRef(active);
+  wsRef.current = ws;
+  activeRef.current = active;
+  const [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [progress, setProgress] = useState<Progress | null>(null);
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
+  const startupInteraction = useRef(false);
+  const cancelStartupResume = () => {
+    startupInteraction.current = true;
+    if (loadingRef.current) {
+      gameRequest.current++;
+      setOpeningGame(null);
+    }
+  };
+  const [orientation, setOrientation] = useState<"white" | "black">("white"),
+    [panel, setPanel] = useState<"engine" | "tree" | "book" | "players" | "preparation">(
+      "engine",
+    );
+  const [preparationSeed, setPreparationSeed] = useState<{ name: string; token: number }>();
+  const [autoplay, setAutoplay] = useState(false);
+  const [wheelReplay, setWheelReplay] = useState(() => {
+    try { return localStorage.getItem("freebase.wheelReplay") === "true"; } catch { return false; }
+  });
+  const boardColumn = useRef<HTMLElement>(null);
+  const [jumpGame, setJumpGame] = useState("1");
+  const [replaySeconds, setReplaySeconds] = useState(() => {
+    try { const n = Number(localStorage.getItem("freebase.replaySeconds")); return [0.5, 1, 2, 3, 5].includes(n) ? n : 2; }
+    catch { return 2; }
+  });
+  const [boardStyle, setBoardStyle] = useState<"2d" | "3d">(() => {
+    try {
+      return localStorage.getItem("freebase.boardStyle") === "3d" ? "3d" : "2d";
+    } catch {
+      return "2d";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("freebase.boardStyle", boardStyle);
+    } catch {
+      // The switch still works when browser storage is unavailable.
+    }
+  }, [boardStyle]);
+  const [search, setSearch] = useState<Search>(emptySearch),
+    [sort, setSort] = useState<GameSort | undefined>(),
+    [advanced, setAdvanced] = useState(false),
+    [offset, setOffset] = useState(0),
+    [rows, setRows] = useState<Row[]>([]),
+    [count, setCount] = useState(0),
+    [queryPending, setQueryPending] = useState(true),
+    [queryError, setQueryError] = useState(""),
+    [queryProgress, setQueryProgress] = useState<Progress | null>(null),
+    [selected, setSelected] = useState<Set<string>>(new Set()),
+    [revision, setRevision] = useState(0);
+  const selectedRevisions = useRef<Record<string, number>>({});
+  useEffect(() => { for (const key of Object.keys(selectedRevisions.current)) if (!selected.has(key)) delete selectedRevisions.current[key]; }, [selected]);
+  const [treeUseFilter, setTreeUseFilter] = useState(false);
+  const [treeDetails, setTreeDetails] = useState(false);
+  const [treeRating, setTreeRating] = useState(0), [treeFrom, setTreeFrom] = useState(""), [treeTo, setTreeTo] = useState("");
+  const treeSearch = useMemo<Search>(() => ({
+    ...(treeUseFilter ? search : {}), ...(treeRating ? { rating: treeRating } : {}),
+    ...(treeFrom ? { from: treeFrom } : {}), ...(treeTo ? { to: treeTo } : {}),
+  }), [treeUseFilter, search, treeRating, treeFrom, treeTo]);
+  const [reference, setReference] = useState(""),
+    [treeResult, setTreeResult] = useState<any>({ moves: [], total: 0 }),
+    [treePending, setTreePending] = useState(false),
+    [stats, setStats] = useState<DatabaseStats | null>(null);
+  const [dialog, setDialog] = useState<
+      | null
+      | "paste"
+      | "fen"
+      | "headers"
+      | "batchHeaders"
+      | "pattern"
+      | "training"
+      | "play"
+      | "jumpGame"
+      | "comment"
+      | "before"
+      | "merge"
+      | "about"
+      | "buildBook"
+      | "print"
+      | "printGames"
+      | "analyze"
+      | "duplicates"
+      | "trash"
+      | "lichess"
+      | "chesscom"
+    >(null),
+    [text, setText] = useState(""),
+    [title, setTitle] = useState(""),
+    [newDb, setNewDb] = useState(false);
+  const [newDbForSave, setNewDbForSave] = useState(false);
+  const [headerDraft, setHeaderDraft] = useState<Record<string, string>>({});
+  const [printSelection, setPrintSelection] = useState<PrintSelection>();
+  const [practiceOptions, setPracticeOptions] = useState<{ mode: EngineMode; skill: number }>({ mode: "lite", skill: 10 });
+  useDialogFocus(dialog, () => setDialog(null));
+  useEffect(() => {
+    if (dialog === "headers") setHeaderDraft({ ...wsRef.current.tree.headers });
+  }, [dialog]);
+  const [onlineUsers, setOnlineUsers] = useState<Record<OnlineProvider, string>>({ lichess: "", chesscom: "" }),
+    [onlineCount, setOnlineCount] = useState("100"),
+    [onlineError, setOnlineError] = useState("");
+  const onlineSource = dialog === "lichess" || dialog === "chesscom" ? dialog : null;
+  const [clipboard, setClipboard] = useState<{
+      pgn: string;
+      count: number;
+    } | null>(null),
+    [copying, setCopying] = useState(false),
+    [job, setJob] = useState(false),
+    [jobOptions, setJobOptions] = useState<{ mode: EngineMode; depth: number }>(
+      { mode: "lite", depth: 12 },
+    );
+  const [bookOptions, setBookOptions] = useState<BookBuildOptions>({ moves: 20, minGames: 1, variations: false });
+  const [bookScope, setBookScope] = useState<"current" | "selection" | "filter" | "all">("all");
+  const [bookName, setBookName] = useState("My opening book"), [builtBook, setBuiltBook] = useState<File | null>(null);
+  const [analysisOptions, setAnalysisOptions] = useState<AnalysisOptions>({ side: "both", fromMove: 1, mistakeCp: 100, alternatives: true });
+  const [analysisLimit, setAnalysisLimit] = useState<"depth" | "time">("depth");
+  const [analysisSeconds, setAnalysisSeconds] = useState(2);
+  const [analysisScope, setAnalysisScope] = useState<
+    "current" | "selection" | "filter"
+  >("current");
+  const [play, setPlay] = useState<{
+      mode: EngineMode;
+      skill: number;
+      side: "w" | "b";
+    } | null>(null),
+    [thinking, setThinking] = useState(false);
+  const filesRef = useRef<HTMLInputElement>(null),
+    cancelRef = useRef<(() => void) | null>(null),
+    playEngine = useRef<BrowserEngine | null>(null);
+  const [importReport, setImportReport] = useState<any>(null);
+  const [recentGames, setRecentGames] = useState<Record<string, { id: string; label: string }[]>>({});
+  const [initialBookmark] = useState(readGameBookmark);
+  const bookmarkRef = useRef(initialBookmark);
+  const [resumeStorageMessage, setResumeStorageMessage] = useState("");
+  const writeBookmark = (bookmark: GameBookmark | null) => {
+    if (JSON.stringify(bookmark) === JSON.stringify(bookmarkRef.current)) return;
+    bookmarkRef.current = bookmark;
+    setResumeStorageMessage(saveGameBookmark(bookmark) ? "" : "The last viewed position could not be saved.");
+  };
+  const savedViews = useRef<Record<string, { search: Search; sort?: GameSort; offset: number }>>({});
+  const [openingGame, setOpeningGame] = useState<string | null>(null);
+  const navigationRequest = useRef(0);
+  const gameRequest = useRef(0),
+    gamePanel = useRef<HTMLElement>(null),
+    revealGame = useRef<GameTree | null>(null);
+  const library = libraries.find((l) => l.id === active),
+    node = ws.tree.nodes[ws.current];
+  const referenceDatabase = isReferenceDatabase(library);
+  const saveDestination = workingDatabase(libraries, workingDatabaseId, active);
+  const saveDestinationName = saveDestination?.name || "Work";
+  const redirectsSave = saveDestination?.id !== active;
+  useEffect(() => {
+    if (!loading && workingDatabaseId && !libraries.some((l) => l.id === workingDatabaseId && !isReferenceDatabase(l))) chooseWorkingDatabase("");
+  }, [libraries, loading, workingDatabaseId]);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === "freebase.workingDatabase") setWorkingDatabaseId(event.newValue || ""); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
+  const boardPosition = useMemo(() => chessAt(ws.tree, ws.current), [ws.tree, ws.current]);
+  const refresh = async () => {
+    setLibraries(await db.request("libraries"));
+    setRevision((v) => v + 1);
+  };
+  const handleError = (e: unknown) => {
+    setError(errorText(e));
+    setNotice("");
+  };
+  const prepareQuery = () => {
+    // Change the page label and its loading state together; never pair a new
+    // page number/sort direction with rows from the preceding request.
+    setQueryPending(true);
+    setRows([]);
+  };
+  const update = useCallback(
+    (fn: (ws: Workspace) => Workspace, remember = true) =>
+      setWorkspaces((all) => {
+        const before = all[activeRef.current] || fresh();
+        const after = fn(before);
+        return { ...all, [activeRef.current]: remember ? rememberEdit(before, after, editHistoryRef.current) : after };
+      }),
+    [],
+  );
+  const undoEdit = (direction: "undo" | "redo") => {
+    if (job) return;
+    setPlay(null);
+    update((w) => restoreEdit(w, direction, editHistoryRef.current), false);
+  };
+  const annotate = useCallback((kind: AnnotationKind, nag: number, toggle = false) => {
+    if (job || wsRef.current.current === 0) return;
+    setAutoplay(false);
+    setPlay(null);
+    update((w) => {
+      const tree = structuredClone(w.tree);
+      const node = tree.nodes[w.current];
+      node.nags = replaceAnnotation(node.nags, kind, toggle && node.nags.includes(nag) ? 0 : nag);
+      return { ...w, tree, dirty: true };
+    });
+  }, [job, update]);
+  const changeTree = (action: TreeEdit) => {
+    if (job) return;
+    setPlay(null);
+    update((w) => ({ ...w, ...editTree(w, action), dirty: true }));
+  };
+  const select = useCallback(
+    (id: number, automatic = false) => {
+      if (!automatic) { cancelStartupResume(); setAutoplay(false); }
+      setPlay(null);
+      update((w) => {
+        const preferred = { ...w.preferred };
+        let cursor = id;
+        while (w.tree.nodes[cursor].parent !== null) {
+          const parent = w.tree.nodes[cursor].parent!;
+          preferred[parent] = cursor;
+          cursor = parent;
+        }
+        return { ...w, current: id, preferred };
+      });
+    },
+    [update],
+  );
+  const back = useCallback(() => {
+    const w = wsRef.current;
+    select(w.tree.nodes[w.current].parent ?? 0);
+  }, [select]);
+  const next = useCallback(() => {
+    const w = wsRef.current;
+    const n = w.tree.nodes[w.current];
+    select(w.preferred[n.id] ?? n.children[0] ?? w.current);
+  }, [select]);
+  useEffect(() => {
+    const host = boardColumn.current;
+    if (!host || !wheelReplay) return;
+    let distance = 0, last = -Infinity, direction = 0;
+    const wheel = (event: WheelEvent) => {
+      if (dialog || play || job || openingGame || document.querySelector('[role="dialog"]') ||
+          event.ctrlKey || event.metaKey || event.altKey || !event.deltaY ||
+          Math.abs(event.deltaX) > Math.abs(event.deltaY) || !(event.target as HTMLElement).closest(".fb-board")) return;
+      event.preventDefault();
+      const sign = Math.sign(event.deltaY);
+      if (direction !== sign || performance.now() - last > 400) distance = 0;
+      direction = sign;
+      distance += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
+      if (Math.abs(distance) < 35 || performance.now() - last < 120) return;
+      distance = 0; last = performance.now();
+      if (sign > 0) next(); else back();
+    };
+    host.addEventListener("wheel", wheel, { passive: false });
+    return () => host.removeEventListener("wheel", wheel);
+  }, [wheelReplay, dialog, play, job, openingGame, next, back]);
+  // Replay follows the chosen variation. Editing, switching games or starting
+  // another workflow cancels it; returning to the tab never resumes it silently.
+  useEffect(() => { setAutoplay(false); }, [ws.tree, active, dialog, play, job, openingGame]);
+  useEffect(() => {
+    const pause = () => { if (document.hidden) setAutoplay(false); };
+    document.addEventListener("visibilitychange", pause);
+    return () => document.removeEventListener("visibilitychange", pause);
+  }, []);
+  useEffect(() => {
+    if (!autoplay || dialog || play || job || openingGame) return;
+    const target = ws.preferred[ws.current] ?? node.children[0];
+    if (target === undefined) { setAutoplay(false); return; }
+    const timer = setTimeout(() => select(target, true), replaySeconds * 1000);
+    return () => clearTimeout(timer);
+  }, [autoplay, dialog, play, job, openingGame, ws.current, ws.preferred, node, replaySeconds, select]);
+  const end = () => {
+    const w = wsRef.current;
+    let id = w.current;
+    while (w.tree.nodes[id].children.length)
+      id = w.preferred[id] ?? w.tree.nodes[id].children[0];
+    select(id);
+  };
+  const safeLeave = () =>
+    !wsRef.current.dirty ||
+    window.confirm("This game has unsaved edits. Discard these edits?");
+  const changeDb = (id: string) => {
+    if (id === activeRef.current) return;
+    cancelStartupResume();
+    savedViews.current[activeRef.current] = { search, sort, offset };
+    const view = savedViews.current[id];
+    prepareQuery();
+    gameRequest.current++;
+    setOpeningGame(null);
+    setActive(id);
+    setSearch(view?.search || {});
+    setSort(view?.sort);
+    setRows([]);
+    setOffset(view?.offset || 0);
+    setSelected(new Set());
+    setPlay(null);
+  };
+  async function deleteDatabase(library: Library) {
+    if (job || loading) return;
+    const unsaved = workspaces[library.id]?.dirty
+      ? "\nUnsaved edits in this database will also be discarded."
+      : "";
+    if (!window.confirm(
+      `Delete database “${library.name}” and its ${library.count.toLocaleString()} saved games from this browser?${unsaved}\n\nThis cannot be undone. Your original PGN and ChessBase files will not be deleted.`,
+    )) return;
+    setJob(true);
+    setError("");
+    setNotice("");
+    setProgress({ message: `Deleting “${library.name}”…` });
+    try {
+      await db.request("deleteDatabase", { db: library.id });
+      if (library.twic) disableTwicDownload();
+      let remaining = await db.request<Library[]>("libraries");
+      if (!remaining.length)
+        remaining = [await db.request<Library>("create", { name: "My games" })];
+      setLibraries(remaining);
+      setWorkspaces((all) => {
+        const next = { ...all };
+        delete next[library.id];
+        return next;
+      });
+      if (activeRef.current === library.id) {
+        changeDb(remaining[0].id);
+        setCount(0);
+        setStats(null);
+        setTreeResult({ moves: [], total: 0 });
+        setImportReport(null);
+      }
+      setReference((id) => id === library.id ? "" : id);
+      setRevision((v) => v + 1);
+      setNotice(`Deleted “${library.name}” from this browser.`);
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setJob(false);
+      setProgress(null);
+    }
+  }
+  useEffect(() => {
+    let disposed = false;
+    (async () => {
+      let libs: Library[] = await db.request("libraries");
+      if (!libs.length)
+        libs = [await db.request("create", { name: "My games" })];
+      if (disposed) return;
+      setLibraries(libs);
+      try { setRecoverable((await listDrafts()).filter((d) => libs.some((l) => l.id === d.db))); } catch { setRecoveryStatus("Recovery storage is unavailable."); }
+      const saved = localStorage.getItem("freebase.active");
+      const selectedDb = libs.find((l) => l.id === activeRef.current)?.id || libs.find((l) => l.id === saved)?.id || libs[0].id;
+      // A board/book move can be played while the first IndexedDB read is
+      // pending. Carry that provisional workspace into the selected database
+      // instead of replacing it with a fresh starting board when loading ends.
+      setWorkspaces((all) => {
+        if (!all[""]) return all;
+        const next = { ...all, [selectedDb]: all[selectedDb] || all[""] };
+        delete next[""];
+        return next;
+      });
+      setActive(selectedDb);
+      const bookmark = bookmarkRef.current;
+      if (bookmark?.db === selectedDb && !startupInteraction.current)
+        await resumeGame(bookmark);
+      if (disposed) return;
+      setLoading(false);
+    })().catch((e) => {
+      handleError(e);
+      setLoading(false);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+  useEffect(() => {
+    if (active) localStorage.setItem("freebase.active", active);
+  }, [active]);
+  useEffect(() => {
+    if (loading || openingGame || !active) return;
+    writeBookmark(ws.record?.db === active
+      ? { db: active, game: ws.record.id, ...bookmarkPosition(ws.tree, ws.current, ws.preferred) }
+      : null);
+  }, [active, ws.record, ws.tree, ws.current, ws.preferred, loading, openingGame]);
+  useEffect(() => {
+    if (revealGame.current !== ws.tree) return;
+    revealGame.current = null;
+    // Game rows can be far below the board on a short screen. Make the newly
+    // opened notation visible instead of silently updating above the viewport.
+    gamePanel.current?.scrollIntoView({ block: "nearest" });
+  }, [ws.tree]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        dialog ||
+        target.closest(
+          'input,textarea,select,[contenteditable="true"],[role="dialog"]',
+        )
+      )
+        return;
+      if (e.altKey) {
+        const digit = e.code.match(/^Digit([1-6])$/);
+        if (digit && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
+          e.preventDefault();
+          annotate("move", Number(digit[1]), true);
+        }
+        return;
+      }
+      if (e.metaKey || e.ctrlKey) {
+        const k = e.key.toLowerCase();
+        if (k === "z" || k === "y") {
+          e.preventDefault();
+          undoEdit(k === "y" || e.shiftKey ? "redo" : "undo");
+        } else if (k === "s") {
+          e.preventDefault();
+          if (!job) void save();
+        }
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        back();
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        next();
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        select(0);
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        end();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [back, next, select, dialog, job, annotate, workingDatabaseId, libraries]);
+  useEffect(() => {
+    // Each window owns different keys. Restoring an older draft never lets this
+    // tab overwrite a recovery copy still being edited in another window.
+    if (Object.entries(workspaces).some(([database, w]) => w.dirty && draftTrees.current[database] !== w.tree))
+      setRecoveryStatus("Saving recovery copy…");
+    const timer = setTimeout(() => {
+      for (const [database, w] of Object.entries(workspaces)) {
+        const oldId = draftIds.current[database];
+        if (!w.dirty) {
+          if (oldId) {
+            delete draftIds.current[database]; delete draftTrees.current[database];
+            draftQueue.current = draftQueue.current.then(() => removeDraft(oldId)).catch(() => {});
+          }
+          continue;
+        }
+        if (draftTrees.current[database] === w.tree) continue;
+        const id = oldId || (draftIds.current[database] = crypto.randomUUID());
+        const draft: Draft = { id, db: database, updated: Date.now(), pgn: serializeGame(w.tree),
+          path: pathTo(w.tree, w.current).map((n) => n.uci),
+          record: w.record ? { id: w.record.id, revision: w.record.revision } : undefined,
+          label: `${w.tree.headers.White} – ${w.tree.headers.Black}` };
+        draftTrees.current[database] = w.tree;
+        draftQueue.current = draftQueue.current.then(() => saveDraft(draft)).then(() => {
+          // An older queued write can complete after another edit. Only the
+          // copy of the currently displayed tree may report that it is saved.
+          if (activeRef.current === database && wsRef.current.tree === w.tree && wsRef.current.dirty)
+            setRecoveryStatus("Recovery copy saved");
+        }).catch(() => {
+          if (draftTrees.current[database] === w.tree) delete draftTrees.current[database];
+          if (activeRef.current === database && wsRef.current.tree === w.tree)
+            setRecoveryStatus("Recovery copy could not be saved. Use Save game or export PGN.");
+        });
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [workspaces]);
+  async function restoreDraft(draft: Draft) {
+    cancelStartupResume();
+    if (!safeLeave()) return;
+    try {
+      const tree = parseGame(draft.pgn);
+      let record = draft.record ? await db.request<GameRecord | undefined>("get", { id: draft.record.id }) : undefined;
+      const changed = !!draft.record && (!record || record.revision !== draft.record.revision || record.db !== draft.db);
+      if (changed) record = undefined;
+      let current = 0;
+      const preferred: Record<number, number> = {};
+      for (const uci of draft.path) {
+        const child = tree.nodes[current].children.find((id) => tree.nodes[id].uci === uci);
+        if (child === undefined) break;
+        preferred[current] = child; current = child;
+      }
+      // Save our copy before retiring the old one, even if this tab closes immediately.
+      const id = crypto.randomUUID();
+      const copy = { ...draft, id, updated: Date.now(), record: record ? { id: record.id, revision: record.revision } : undefined };
+      await saveDraft(copy);
+      await removeDraft(draft.id, draft.updated);
+      draftIds.current[draft.db] = id;
+      draftTrees.current[draft.db] = tree;
+      setWorkspaces((all) => ({ ...all, [draft.db]: { tree, current, preferred, record: record || null, dirty: true, cleanTree: record ? parseGame(record.pgn) : undefined } }));
+      setRecoverable((all) => all.filter((d) => d.id !== draft.id));
+      setNotice(changed ? "Recovered as a new game because the saved game changed. Your saved version is untouched." : "Unsaved analysis recovered. Save game when ready.");
+    } catch (e) { handleError(e); }
+  }
+  useEffect(() => {
+    const before = (e: BeforeUnloadEvent) => {
+      if (job || Object.values(workspaces).some((w) => w.dirty)) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", before);
+    return () => window.removeEventListener("beforeunload", before);
+  }, [job, workspaces]);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    let cancelQuery: (() => void) | undefined;
+    setQueryPending(true);
+    setQueryError("");
+    setQueryProgress(null);
+    setRows([]);
+    const timer = setTimeout(() => {
+      const request = db.request<{ rows: Row[]; count: number }>("query", { db: active, search, sort, offset, limit: 50 }, (p) => { if (live) setQueryProgress(p); });
+      cancelQuery = request.cancel;
+      request
+        .then((r) => {
+          if (live) {
+            setRows(r.rows);
+            setCount(r.count);
+          }
+        })
+        .catch((e) => {
+          if (live) {
+            setQueryError(errorText(e));
+            setCount(0);
+          }
+        })
+        .finally(() => {
+          if (live) setQueryPending(false);
+        });
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      cancelQuery?.();
+    };
+  }, [active, search, sort, offset, revision]);
+  useEffect(() => {
+    if (panel !== "tree" || !active) return;
+    let live = true;
+    let cancelTree: (() => void) | undefined;
+    setTreePending(true);
+    setTreeResult({ moves: [], total: 0 });
+    const timer = setTimeout(
+      () => {
+        const task = db.request("tree", { db: reference || active, fen: node.fen, search: treeSearch, details: treeDetails });
+        cancelTree = task.cancel;
+        task.then((r) => {
+            if (live) setTreeResult(r);
+          })
+          .catch((e) => {
+            if (live) handleError(e);
+          })
+          .finally(() => {
+            if (live) setTreePending(false);
+          });
+      },
+      140,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      cancelTree?.();
+    };
+  }, [panel, active, reference, node.fen, revision, treeSearch, treeDetails]);
+  useEffect(() => {
+    if (panel !== "players" || !active) return;
+    let live = true;
+    setStats(null);
+    db.request<DatabaseStats>("stats", { db: active, search })
+      .then((r) => {
+        if (live) setStats(r);
+      })
+      .catch(handleError);
+    return () => {
+      live = false;
+    };
+  }, [panel, active, search, revision]);
+  useEffect(() => {
+    if (
+      !play ||
+      boardPosition.turn() === play.side ||
+      boardPosition.isGameOver()
+    )
+      return;
+    let live = true;
+    const engine = new BrowserEngine(play.mode);
+    playEngine.current = engine;
+    setThinking(true);
+    engine
+      .play(ws.tree, ws.current, { time: 800, skill: play.skill })
+      .then((move) => {
+        if (live) makeMove(move);
+      })
+      .catch((e) => {
+        if (live) handleError(e);
+      })
+      .finally(() => {
+        if (live) setThinking(false);
+      });
+    return () => {
+      live = false;
+      engine.close();
+      setThinking(false);
+    };
+  }, [play, node.fen]);
+  function makeMove(move: string) {
+    cancelStartupResume();
+    if (job) return;
+    try {
+      update((w) => {
+        const tree = structuredClone(w.tree);
+        const before = tree.nodes.length;
+        const current = playMove(tree, w.current, move);
+        return {
+          ...w,
+          tree,
+          current,
+          dirty: w.dirty || tree.nodes.length !== before,
+          preferred: { ...w.preferred, [w.current]: current },
+        };
+      });
+    } catch (e) {
+      handleError(e);
+    }
+  }
+  const engineOriginNode = (origin: EngineOrigin, tree: GameTree) => {
+    if (tree.nodes[0].fen !== origin.tree.nodes[0].fen) return -1;
+    let at = 0;
+    for (const n of pathTo(origin.tree, origin.current)) {
+      const child = tree.nodes[at].children.find((id) => tree.nodes[id].uci === n.uci && tree.nodes[id].san === n.san);
+      if (child === undefined) return -1;
+      at = child;
+    }
+    return at;
+  };
+  const returnToEnginePosition = (origin: EngineOrigin) => {
+    const at = engineOriginNode(origin, wsRef.current.tree);
+    if (at < 0) { setError("The locked position is no longer in this game. Choose Follow board to analyze the displayed game."); return; }
+    select(at);
+  };
+  const addLine = (moves: string[], origin?: EngineOrigin) => {
+    if (job) return;
+    const at = origin ? engineOriginNode(origin, wsRef.current.tree) : wsRef.current.current;
+    if (at < 0) { setError("The analyzed position is no longer in this game. Choose Follow board before inserting a continuation."); return; }
+    update((w) => {
+      const tree = structuredClone(w.tree);
+      let current = at;
+      for (const move of moves) {
+        try {
+          current = playMove(tree, current, move);
+        } catch {
+          break;
+        }
+      }
+      return { ...w, tree, current, dirty: true };
+    });
+  };
+  async function loadGame(id: string) {
+    cancelStartupResume();
+    if (!safeLeave()) return;
+    const requestedDb = activeRef.current;
+    const request = ++gameRequest.current;
+    setOpeningGame(id);
+    try {
+      const g = await db.request<GameRecord | undefined>("get", { id });
+      if (request !== gameRequest.current || requestedDb !== activeRef.current)
+        return;
+      if (!g || g.db !== requestedDb)
+        throw new Error("This game is no longer available in this database.");
+      const plies = search.scout ? await db.request<number[]>("scoutMatch", { pgn: g.pgn, query: search.scout }) : [];
+      if (request !== gameRequest.current || requestedDb !== activeRef.current) return;
+      const tree = parseGame(g.pgn);
+      let patternTarget = 0;
+      for (let ply = 0; ply < (plies.at(-1) || 0); ply++) {
+        const next = tree.nodes[patternTarget].children[0];
+        if (next === undefined) break;
+        patternTarget = next;
+      }
+      const target = search.scout ? patternTarget : search.position
+        ? tree.nodes.find(
+            (n) => positionKey(n.fen) === positionKey(search.position!),
+          )?.id || 0
+        : 0;
+      setRecentGames((all) => ({ ...all, [requestedDb]: [
+        { id: g.id, label: `${g.white} – ${g.black} · ${g.date}` },
+        ...(all[requestedDb] || []).filter((old) => old.id !== g.id),
+      ].slice(0, 20) }));
+      revealGame.current = tree;
+      setWorkspaces((all) => ({
+        ...all,
+        [requestedDb]: {
+          tree,
+          current: target,
+          record: g,
+          cleanTree: tree,
+          dirty: false,
+          preferred: {},
+        },
+      }));
+      setPlay(null);
+      return true;
+    } catch (e) {
+      if (request === gameRequest.current) handleError(e);
+    } finally {
+      if (request === gameRequest.current) setOpeningGame(null);
+    }
+  }
+  async function resumeGame(bookmark: GameBookmark) {
+    const request = ++gameRequest.current;
+    setOpeningGame(bookmark.game);
+    try {
+      const game = await db.request<GameRecord | undefined>("get", { id: bookmark.game });
+      // Any interaction during startup takes priority over this delayed read.
+      if (request !== gameRequest.current || startupInteraction.current) return;
+      if (!game || game.db !== bookmark.db) { writeBookmark(null); return; }
+      const tree = parseGame(game.pgn);
+      const position = restoreBookmarkPosition(tree, bookmark);
+      setWorkspaces((all) => ({ ...all, [bookmark.db]: {
+        tree, cleanTree: tree, record: game, current: position.current,
+        preferred: position.preferred, dirty: false,
+      } }));
+      setRecentGames((all) => ({ ...all, [bookmark.db]: [
+        { id: game.id, label: `${game.white} – ${game.black} · ${game.date}` },
+      ] }));
+      revealGame.current = tree;
+      if (position.changed) setNotice("The saved line changed. Opened the nearest remaining position.");
+    } catch (error) {
+      if (request === gameRequest.current && !startupInteraction.current) handleError(error);
+    } finally {
+      if (request === gameRequest.current) setOpeningGame(null);
+    }
+  }
+  async function navigateGame(direction: NavigationRequest["direction"], index?: number) {
+    const database = activeRef.current, requestedGame = gameRequest.current, request = ++navigationRequest.current;
+    try {
+      const result = await db.request<{ id: string | null; index: number; count: number }>("navigate", { db: database, search, sort, current: wsRef.current.record?.id, direction, index });
+      if (database !== activeRef.current || requestedGame !== gameRequest.current || request !== navigationRequest.current) return;
+      if (!result.id) { setNotice("No further game in the current results."); return; }
+      if (await loadGame(result.id)) {
+        const page = Math.floor(result.index / 50) * 50;
+        if (page !== offset) { prepareQuery(); setOffset(page); }
+      }
+    } catch (e) { handleError(e); }
+  }
+  async function writeDestination(sourceId: string): Promise<Library> {
+    const current: Library[] = await db.request("libraries");
+    const source = current.find(l => l.id === sourceId);
+    if (!source) throw new Error("The source database is no longer available.");
+    if (workingDatabaseId && !current.some(l => l.id === workingDatabaseId && !isReferenceDatabase(l))) {
+      setLibraries(current);
+      throw new Error("The selected working database is no longer writable. Choose another Save to destination.");
+    }
+    const destination = workingDatabase(current, workingDatabaseId, sourceId)
+      || await db.request<Library>("create", { name: "Work" });
+    setLibraries(current.some(l => l.id === destination.id) ? current : [...current, destination]);
+    chooseWorkingDatabase(destination.id);
+    return destination;
+  }
+  async function save(copy = false, replaceReference = false) {
+    if (savingRef.current || job || !activeRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    cancelStartupResume();
+    try {
+      const w = wsRef.current;
+      const sourceId = activeRef.current;
+      if (replaceReference && !w.record) throw new Error("Open an existing reference game to replace it.");
+      const destination = replaceReference ? library! : await writeDestination(sourceId);
+      const dbId = destination.id;
+      const redirected = dbId !== sourceId;
+      const saved: GameRecord = await db.request("save", {
+        db: dbId,
+        pgn: serializeGame(w.tree),
+        id: copy || redirected ? undefined : w.record?.id,
+        revision: w.record?.revision,
+        replaceReference,
+      });
+      setWorkspaces((all) => {
+        if (redirected) return all; // Preserve both open editors, including unsaved work.
+        const now = all[dbId] || w;
+        if (now.record?.id !== w.record?.id) return all;
+        return {
+          ...all,
+          [dbId]: { ...now, record: saved, cleanTree: w.tree, dirty: now.tree !== w.tree },
+        };
+      });
+      await refresh();
+      setNotice(redirected ? `Saved a copy in “${destination.name}”.` : replaceReference ? "Reference game replaced." : copy ? "Saved a new copy." : "Game saved in this browser.");
+    } catch (e) {
+      handleError(e);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+  async function runImport(
+    files?: File[],
+    pgn?: string,
+    targetDb?: string,
+  ) {
+    setError("");
+    setImportReport(null);
+    setProgress({ message: "Opening files locally…" });
+    setJob(true);
+    let conversionNote = "";
+    let epdReport: EpdConversion | undefined;
+    try {
+      const destination = targetDb ? undefined : await writeDestination(activeRef.current);
+      const redirectedName = destination && destination.id !== activeRef.current ? destination.name : undefined;
+      targetDb ||= destination!.id;
+      if (destination && targetDb !== activeRef.current) changeDb(targetDb);
+      if (files?.some((file) => /\.epd$/i.test(file.name))) {
+        const conversion = convertEpd(files, setProgress);
+        cancelRef.current = conversion.cancel;
+        epdReport = await conversion;
+        files = epdReport.files;
+      }
+      if (files?.some((f) => /\.(cbh|cbv|cbz)$/i.test(f.name))) {
+        const conversion = convertChessBase(files.filter((file) => /\.(cbh|cbg|cbp|cbt|cba|cbv|cbz)$/i.test(file.name)), setProgress);
+        cancelRef.current = conversion.cancel;
+        const converted = await conversion;
+        // Keep other selected text databases; converting a CBV must not silently
+        // discard accompanying PGN/EPD studies from the same file selection.
+        files = [converted.file, ...files.filter((file) => !/\.(cbh|cbg|cbp|cbt|cba|cbv|cbz)$/i.test(file.name))];
+        pgn = undefined;
+        conversionNote = converted.warning;
+      }
+      let lastRefresh = -Infinity;
+      let partialRefresh: Promise<void> | undefined;
+      const task = db.request(
+        "import",
+        { db: targetDb, files, text: pgn, skipDuplicates: true },
+        (p) => {
+          setProgress(p);
+          // The first committed batch is already usable while indexing continues.
+          // Refresh the list, preserving the user's open game and replay cursor.
+          if (
+            p.message.startsWith("Imported ") &&
+            performance.now() - lastRefresh > 5000 &&
+            !partialRefresh
+          ) {
+            lastRefresh = performance.now();
+            partialRefresh = refresh()
+              .catch(handleError)
+              .finally(() => {
+                partialRefresh = undefined;
+              });
+          }
+        },
+      );
+      cancelRef.current = task.cancel;
+      const result = await task;
+      if (epdReport) {
+        result.rejectedCount += epdReport.rejectedCount;
+        result.rejected = [...epdReport.rejected, ...result.rejected].slice(0, 100);
+      }
+      await partialRefresh;
+      const conversionIssues = /[1-9]\d* (?:errors|unsupported)/.test(
+        conversionNote,
+      );
+      setImportReport({ ...result, conversionNote, conversionIssues });
+      await refresh();
+      setNotice(
+        `${result.imported} games imported${redirectedName ? ` into “${redirectedName}”` : ""}${result.skipped ? `, ${result.skipped} exact duplicates skipped` : ""}${result.rejectedCount ? `, ${result.rejectedCount} games need review` : ""}${result.cancelled ? " · stopped" : ""}.${conversionIssues ? " Some ChessBase records could not be converted. See the import report." : conversionNote ? " ChessBase metadata is partial. See the import report." : ""}`,
+      );
+    } catch (e) {
+      handleError(e);
+      await refresh();
+    } finally {
+      setJob(false);
+      setProgress(null);
+      cancelRef.current = null;
+    }
+  }
+  async function openSamples() {
+    if (job || loading) return;
+    try {
+      const sampleLibrary: Library = await db.request("create", { name: "Sample games" });
+      setLibraries(l => [...l, sampleLibrary]);
+      changeDb(sampleLibrary.id);
+      await runImport(undefined, DEMO_PGN, sampleLibrary.id);
+    } catch (error) { handleError(error); }
+  }
+  async function openFiles(files: File[]) {
+    if (!files.length) return;
+    try {
+      const lead =
+        files.find((f) => /\.(pgn|epd|cbh|cbv|cbz)$/i.test(f.name)) || files[0];
+      const lib: Library = await db.request("create", {
+        name: lead.name.replace(/\.[^.]+$/, ""),
+        readOnly: files.reduce((size, file) => size + file.size, 0) > 5 * 1024 * 1024,
+      });
+      setLibraries((l) => [...l, lib]);
+      changeDb(lib.id);
+      await runImport(files, undefined, lib.id);
+    } catch (e) {
+      handleError(e);
+    }
+  }
+  async function importOnlineGames(provider: OnlineProvider) {
+    if (job) return;
+    const source = gameSources[provider];
+    let username: string;
+    const count = Number(onlineCount);
+    try {
+      username = source.username(onlineUsers[provider], count);
+    } catch (e) {
+      setOnlineError(errorText(e));
+      return;
+    }
+    const controller = new AbortController();
+    cancelRef.current = () => controller.abort();
+    setOnlineUsers((users) => ({ ...users, [provider]: username }));
+    setDialog(null);
+    setNewDb(false);
+    setJob(true);
+    setError("");
+    setNotice("");
+    setImportReport(null);
+    setProgress({ message: `Downloading up to ${count} games from ${username} on ${source.label}…` });
+    let created: Library | undefined;
+    let importing = false;
+    try {
+      const { pgn } = await source.download(username, count, controller.signal, (message) => {
+        setProgress({ message });
+      });
+      controller.signal.throwIfAborted();
+      setProgress({ message: `Creating your ${source.label} database…` });
+      const library = await db.request<Library>("create", { name: `${source.label} · ${username}` });
+      created = library;
+      controller.signal.throwIfAborted();
+      setLibraries((all) => [...all, library]);
+      changeDb(library.id);
+      importing = true;
+      await runImport(undefined, pgn, library.id);
+    } catch (e) {
+      // A failed/cancelled download must not leave an empty database behind.
+      if (created && !importing) await db.request("deleteDatabase", { db: created.id }).catch(handleError);
+      if (controller.signal.aborted) setNotice(`${source.label} import cancelled.`);
+      else handleError(e);
+    } finally {
+      if (!importing) {
+        setJob(false);
+        setProgress(null);
+        cancelRef.current = null;
+      }
+    }
+  }
+  async function rebuildPositionIndex() {
+    setError("");
+    setJob(true);
+    setProgress({ message: "Rebuilding position index…" });
+    try {
+      const task = db.request(
+        "reindex",
+        { db: activeRef.current },
+        setProgress,
+      );
+      cancelRef.current = task.cancel;
+      const result = await task;
+      await refresh();
+      setNotice(
+        `${result.indexed} games indexed${result.cancelled ? " · stopped; completed batches are saved" : ""}.`,
+      );
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setJob(false);
+      setProgress(null);
+      cancelRef.current = null;
+    }
+  }
+  async function exportGames(
+    scope: "all" | "filter" | "selection" | "current",
+  ) {
+    try {
+      const blob =
+        scope === "current"
+          ? new Blob([serializeGame(ws.tree)], {
+              type: "application/x-chess-pgn",
+            })
+          : await db.request<Blob>("export", {
+              db: active,
+              search: scope === "filter" ? search : {},
+              sort,
+              ids: scope === "selection" ? [...selected] : undefined,
+            });
+      download(
+        blob,
+        (scope === "current" ? "game" : library?.name || "database") + ".pgn",
+      );
+    } catch (e) {
+      handleError(e);
+    }
+  }
+  async function copyGames(scope: "current" | "selection" | "line") {
+    if (copying) return;
+    setCopying(true);
+    try {
+      const ids = scope === "selection" ? [...selected] : [];
+      const pgn = ids.length
+        ? await (await db.request<Blob>("export", { db: active, ids, sort })).text()
+        : serializeGame(scope === "line" ? lineToPosition(wsRef.current.tree, wsRef.current.current) : wsRef.current.tree);
+      const count = ids.length || 1;
+      setClipboard({ pgn, count });
+      let systemClipboard = false;
+      try {
+        await navigator.clipboard.writeText(pgn);
+        systemClipboard = true;
+      } catch {}
+      setError("");
+      setNotice(
+        `Copied ${scope === "line" ? "moves through the displayed position" : count === 1 ? "game" : `${count} games`} ${systemClipboard ? "as PGN" : "within Freebase"}. Select the destination database, then click Paste ${count} ${count === 1 ? "game" : "games"} above the game list.`,
+      );
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setCopying(false);
+    }
+  }
+  async function mergeSelected() {
+    const snapshot = wsRef.current, database = activeRef.current, ids = [...selected];
+    if (!ids.length || copying || job) return;
+    if (ids.length > 100) { setError("Merge up to 100 games at a time. Select a smaller group of related games."); return; }
+    setCopying(true);
+    try {
+      const pgn = await (await db.request<Blob>("export", { db: database, ids, sort })).text();
+      if (database !== activeRef.current || snapshot.tree !== wsRef.current.tree || snapshot.current !== wsRef.current.current)
+        throw new Error("The displayed game changed while the selected games were loading. Try the merge again from your intended position.");
+      const merged = mergeAnalyses(snapshot, splitGames(pgn).map(parseGame));
+      update((w) => ({ ...w, ...merged, dirty: true }));
+      setError("");
+      setNotice(`Merged ${ids.length} selected games into the displayed game. Review the variations, then Save game. Undo restores the original.`);
+      document.querySelector(".fb-game")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    } catch (e) { handleError(e); }
+    finally { setCopying(false); }
+  }
+  async function editSavedHeaders(scope: HeaderEditScope, change: HeaderChange) {
+    const database = activeRef.current, snapshot = wsRef.current;
+    if (job) return;
+    setDialog(null); setJob(true); setError(""); setNotice(""); setProgress({ message: "Finding games to update…" });
+    try {
+      const task = db.request<HeaderEditResult>("editHeaders", { db: database, change,
+        ids: scope === "selection" ? [...selected] : undefined, search: scope === "filter" ? search : {} }, setProgress);
+      cancelRef.current = task.cancel;
+      const result = await task;
+      setNotice(`${result.cancelled ? "Stopped. " : ""}${result.updated.toLocaleString()} game headers updated${result.cancelled ? "; completed batches are saved" : ` (${result.matched.toLocaleString()} games matched)`}.${snapshot.dirty && result.updated ? " Your unsaved game stays unchanged; reopen its saved copy or save your work as a new game." : ""}`);
+    } catch (e) { handleError(e); }
+    finally {
+      // A stopped or failed job may still have committed earlier batches.
+      if (snapshot.record && !snapshot.dirty) {
+        try {
+          const record = await db.request<GameRecord | undefined>("get", { id: snapshot.record.id });
+          if (record && record.revision !== snapshot.record.revision) {
+            const tree = parseGame(record.pgn);
+            setWorkspaces((all) => {
+              const current = all[database];
+              if (!current || current.record?.id !== snapshot.record!.id || current.tree !== snapshot.tree || current.dirty) return all;
+              return { ...all, [database]: { ...current, record, tree, cleanTree: tree, undo: [], redo: [],
+                current: Math.max(0, engineOriginNode({ tree: current.tree, current: current.current }, tree)), preferred: {} } };
+            });
+          }
+        } catch (e) { handleError(e); }
+      }
+      try { await refresh(); } catch (e) { handleError(e); }
+      setSelected(new Set()); setJob(false); setProgress(null); cancelRef.current = null;
+    }
+  }
+  async function createOpeningBook() {
+    const database = activeRef.current, selection = [...selected], snapshot = wsRef.current;
+    setDialog(null); setJob(true); setError(""); setProgress({ message: "Reading source games…" });
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    cancelRef.current = () => { cancelled = true; stop?.(); };
+    try {
+      let source: Blob;
+      if (bookScope === "current") source = new Blob([serializeGame(snapshot.tree)]);
+      else {
+        const task = db.request<Blob>("export", { db: database, search: bookScope === "filter" ? search : {}, ids: bookScope === "selection" ? selection : undefined });
+        stop = task.cancel; source = await task;
+      }
+      if (cancelled) return;
+      const task = buildBook(source, bookOptions, (p) => setProgress({ message: p.message, current: p.completed, total: p.total }));
+      stop = task.cancel;
+      const result = await task;
+      if (cancelled) return;
+      setBuiltBook(new File([result.blob], (bookName.trim() || "Opening book").replace(/\.bin$/i, "") + ".bin", { type: "application/octet-stream" }));
+      setPanel("book");
+      setNotice(`Book ready: ${result.positions.toLocaleString()} positions, ${result.moves.toLocaleString()} moves from ${result.games.toLocaleString()} games${result.rejected ? `; ${result.rejected} invalid games skipped` : ""}. Download book keeps a portable Polyglot copy.`);
+    } catch (e) { if (!cancelled) handleError(e); }
+    finally { if (cancelled) setNotice("Opening book build stopped. Your databases are unchanged."); setJob(false); setProgress(null); cancelRef.current = null; }
+  }
+  async function startAnalysis() {
+    setDialog(null);
+    setPlay(null);
+    setJob(true);
+    setError("");
+    const controller = new AbortController();
+    cancelRef.current = () => controller.abort();
+    const dbId = active;
+    const currentSnapshot = structuredClone(ws.tree);
+    const currentRecord = ws.record;
+    try {
+      const destination = await writeDestination(dbId);
+      const redirected = destination.id !== dbId;
+      const ids: (string | null)[] =
+        analysisScope === "current"
+          ? [null]
+          : analysisScope === "selection"
+            ? [...selected]
+            : await db.request("ids", { db: dbId, search });
+      if (!ids.length) throw new Error("No games selected for analysis.");
+      for (
+        let index = 0;
+        index < ids.length && !controller.signal.aborted;
+        index++
+      ) {
+        let record: GameRecord | null = ids[index]
+          ? await db.request("get", { id: ids[index] })
+          : currentRecord;
+        const snapshot = ids[index] ? parseGame(record!.pgn) : currentSnapshot;
+        let displayRecordId = record?.id;
+        if (redirected) record = null; // Checkpoints update a new analysis copy.
+        const planned = analysisMoves(snapshot, analysisOptions);
+        if (!planned.length) {
+          if (analysisScope === "current")
+            throw new Error(
+              "No moves match this analysis range and side. Open a game or adjust the analysis options.",
+            );
+          continue;
+        }
+        setProgress({
+          message: `Starting game ${index + 1} of ${ids.length}…`,
+          current: 0,
+          total: planned.length,
+        });
+        let firstCheckpoint = true;
+        await analyzeGame(
+          snapshot,
+          jobOptions.mode,
+          jobOptions.depth,
+          controller.signal,
+          async (tree, finished, total) => {
+            record = await db.request("save", {
+              db: destination.id,
+              id: record?.id,
+              revision: record?.revision,
+              pgn: serializeGame(tree),
+            });
+            const expectedId = displayRecordId,
+              savedRecord = record,
+              savedTree = structuredClone(tree),
+              rememberAnalysis = firstCheckpoint;
+            firstCheckpoint = false;
+            setWorkspaces((all) => {
+              const now = all[dbId] || fresh();
+              if (now.record?.id !== expectedId) return all;
+              return {
+                ...all,
+                [dbId]: {
+                  ...now,
+                  tree: savedTree,
+                  cleanTree: redirected ? now.cleanTree : savedTree,
+                  ...boundEditHistory(rememberAnalysis ? [...(now.undo || []), { tree: now.tree, current: now.current, preferred: now.preferred }] : now.undo || [], [], editHistoryRef.current),
+                  record: redirected ? now.record : savedRecord,
+                  dirty: redirected,
+                },
+              };
+            });
+            if (!redirected) displayRecordId = record?.id;
+            setProgress({
+              message: `Game ${index + 1}/${ids.length} · analyzed ${finished} of ${total} moves · saved${redirected ? ` in ${destination.name}` : ""}`,
+              current: finished,
+              total,
+            });
+          },
+          { ...analysisOptions, timeMs: analysisLimit === "time" ? analysisSeconds * 1000 : undefined },
+        );
+      }
+      setNotice(
+        controller.signal.aborted
+          ? "Analysis stopped. Completed moves are saved."
+          : `Analysis saved${redirected ? ` in “${destination.name}”` : ""}, including scores and alternatives.`,
+      );
+      await refresh();
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setJob(false);
+      setProgress(null);
+      cancelRef.current = null;
+    }
+  }
+  function editDialog(kind: "comment" | "before" | "fen" | "paste" | "merge") {
+    if (!activeRef.current) return;
+    cancelStartupResume();
+    setText(kind === "comment" ? node.comment : kind === "before" ? node.before : kind === "fen" ? node.fen : "");
+    setDialog(kind);
+  }
+  function applyDialog() {
+    cancelStartupResume();
+    try {
+      if (dialog === "paste") {
+        const tree = parseGame(text);
+        if (!safeLeave()) return;
+        update(() => ({
+          tree,
+          current: 0,
+          record: null,
+          dirty: true,
+          preferred: {},
+        }), false);
+      }
+      if (dialog === "fen") {
+        const tree = blankGame(text.trim());
+        if (!safeLeave()) return;
+        update(() => ({
+          tree,
+          current: 0,
+          record: null,
+          dirty: true,
+          preferred: {},
+        }), false);
+      }
+      if (dialog === "merge") {
+        const sources = splitGames(text);
+        if (!sources.length) throw new Error("Paste at least one PGN game to merge.");
+        if (sources.length > 100) throw new Error("Merge up to 100 games at a time. Select a smaller group of related games.");
+        // Validate the entire group before the React updater: a failure leaves the game untouched.
+        const merged = mergeAnalyses(wsRef.current, sources.map(parseGame));
+        update((w) => ({ ...w, ...merged, dirty: true }));
+      }
+      if (dialog === "comment" || dialog === "before")
+        update((w) => {
+          const tree = structuredClone(w.tree);
+          tree.nodes[w.current][dialog === "before" ? "before" : "comment"] = text;
+          return { ...w, tree, dirty: true };
+        });
+      setDialog(null);
+    } catch (e) {
+      handleError(e);
+    }
+  }
+  const setFilter = (q: Search) => {
+    cancelStartupResume();
+    prepareQuery();
+    setSearch(q);
+    setOffset(0);
+    setSelected(new Set());
+  };
+  return (
+    <div className="fb-app" onClick={(e) => {
+      (e.target as HTMLElement).closest("button")?.closest("details.fb-menu")?.removeAttribute("open");
+    }}>
+      <header className="fb-header">
+        <a className="fb-brand" href={import.meta.env.BASE_URL}>
+          <span className="fb-brand-mark">♞</span>
+          <span>
+            Freebase<small>by ChessWizard</small>
+          </span>
+        </a>
+        <span className="fb-local">
+          <i /> Local workspace
+        </span>
+        <div className="fb-header-right">
+          <span>Your games stay on this device</span>
+          <button onClick={() => setDialog("about")}>About & help</button>
+        </div>
+      </header>
+      <div className="fb-shell">
+        <aside className="fb-library">
+          <div className="fb-library-title">
+            DATABASES{" "}
+            <button
+              title="New database"
+              aria-label="New database"
+              disabled={job}
+              onClick={() => {
+                setNewDb(true);
+                setNewDbForSave(false);
+                setTitle("");
+              }}
+            >
+              ＋
+            </button>
+          </div>
+          {libraries.map((l) => (
+            <div className="fb-db-entry" key={l.id}>
+              <button
+                className={`fb-db ${active === l.id ? "active" : ""}`}
+                onClick={() => changeDb(l.id)}
+              >
+                <span className="fb-db-icon">▤</span>
+                <span>
+                  {l.name}
+                  <small>
+                    {l.count.toLocaleString()} games
+                    {isReferenceDatabase(l) ? " · reference" : ""}
+                    {saveDestination?.id === l.id ? " · working" : ""}
+                    {workspaces[l.id]?.dirty ? " · unsaved" : ""}
+                  </small>
+                </span>
+              </button>
+              <button
+                className="fb-db-delete"
+                aria-label={`Delete database ${l.name}`}
+                title={`Delete database ${l.name}`}
+                disabled={job || loading}
+                onClick={() => void deleteDatabase(l)}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+                </svg>
+              </button>
+            </div>
+          ))}
+          {newDb && (
+            <form
+              className="fb-newdb"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (job) return;
+                setJob(true);
+                try {
+                  const lib = await db.request<Library>("create", {
+                    name: title,
+                  });
+                  await refresh();
+                  chooseWorkingDatabase(lib.id);
+                  if (!newDbForSave) changeDb(lib.id);
+                  setNewDb(false);
+                } catch (e) {
+                  handleError(e);
+                } finally {
+                  setJob(false);
+                }
+              }}
+            >
+              <input
+                autoFocus
+                placeholder="Database name"
+                aria-label="Database name"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+              <button disabled={job}>{job ? "Creating…" : "Create"}</button>
+              <button type="button" disabled={job} onClick={() => setNewDb(false)}>
+                Cancel
+              </button>
+            </form>
+          )}
+          <button
+            className="fb-open primary"
+            disabled={job || loading}
+            onClick={() => filesRef.current?.click()}
+          >
+            ＋ Open database
+          </button>
+          <input
+            ref={filesRef}
+            type="file"
+            multiple
+            accept=".pgn,.epd,.cbh,.cbg,.cbp,.cbt,.cba,.cbv,.cbz"
+            hidden
+            onChange={(e) => {
+              void openFiles([...(e.target.files || [])]);
+              e.target.value = "";
+            }}
+          />
+          <div className="fb-online-imports" role="group" aria-label="Import games">
+            <span className="fb-online-imports-label">Import games</span>
+            {(["lichess", "chesscom"] as const).map((provider) => (
+              <button
+                key={provider}
+                className="fb-online-import"
+                aria-label={`Import from ${gameSources[provider].label}`}
+                title={`Import from ${gameSources[provider].label}`}
+                disabled={job || loading}
+                onClick={() => {
+                  setOnlineError("");
+                  setOnlineCount(String(gameSources[provider].defaultCount));
+                  setDialog(provider);
+                }}
+              >
+                <img src={provider === "lichess" ? lichessIcon : chesscomIcon} width="23" height="23" alt="" />
+                <span>{gameSources[provider].label}</span>
+                <svg className="fb-online-import-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+              </button>
+            ))}
+          </div>
+          <button
+            className="fb-link"
+            disabled={job || loading}
+            onClick={openSamples}
+          >
+            Try sample games
+          </button>
+          <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
+            onOpen={changeDb} onReady={async (twic) => {
+              const current: Library[] = await db.request("libraries");
+              setLibraries(current); setRevision(v => v + 1);
+              // A fresh laptop opens the downloaded games. Existing games,
+              // replay positions and edits keep their current workspace.
+              if (!job && !wsRef.current.dirty && !wsRef.current.record && wsRef.current.tree.nodes.length === 1 &&
+                  current.find(l => l.id === activeRef.current)?.name === "My games" &&
+                  current.filter(l => l.id !== twic.id).every(l => l.count === 0)) changeDb(twic.id);
+            }} />
+          <div className="fb-library-foot">
+            No account. No uploads.
+            <br />
+            Saved in this browser.
+            <br />
+            <button className="fb-link" onClick={() => exportGames("all")}>
+              Download a PGN backup ↗
+            </button>
+          </div>
+        </aside>
+        <main className="fb-workspace">
+          <div className="fb-toolbar">
+            <div className="fb-breadcrumb">
+              Workspace <span>/</span>{" "}
+              <strong>{library?.name || "Opening…"}</strong>
+            </div>
+            <div className="fb-actions">
+              <button
+                disabled={!active || job}
+                onClick={() => {
+                  cancelStartupResume();
+                  if (safeLeave()) {
+                    update(() => fresh(), false);
+                    setPlay(null);
+                    setError("");
+                    setNotice(`New game. Play the moves and use Edit info for player names and result. Saving writes to “${saveDestinationName}”.`);
+                  }
+                }}
+              >
+                New game
+              </button>
+              <button
+                disabled={job || copying}
+                title="Copy the displayed game as PGN, including comments and variations"
+                onClick={() => copyGames("current")}
+              >
+                Copy game
+              </button>
+              <button disabled={!active || job} onClick={() => editDialog("paste")}>
+                Paste PGN
+              </button>
+              <button disabled={!active || job} onClick={() => editDialog("fen")}>
+                Set position
+              </button>
+              <div className="fb-save-controls" role="group" aria-label="Save game destination">
+                <label>Save to
+                  <select aria-label="Save to database" value={saveDestination?.id || ""} disabled={job || saving || !active} onChange={(event) => {
+                    if (event.target.value === "new") { setNewDbForSave(true); setNewDb(true); setTitle(""); }
+                    else chooseWorkingDatabase(event.target.value);
+                  }}>
+                    {!saveDestination && <option value="">Work</option>}
+                    {libraries.filter((l) => !isReferenceDatabase(l)).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    <option value="new">New database…</option>
+                  </select>
+                </label>
+                <button className="primary" disabled={job || saving || !active} onClick={() => save()}>
+                  {saving ? "Saving…" : "Save game"}{ws.dirty ? " •" : ""}
+                </button>
+              </div>
+              <details className="fb-menu">
+                <summary>More ▾</summary>
+                <div>
+                  <button disabled={!count} onClick={() => void navigateGame("first")}>First game in results</button>
+                  <button disabled={!count} onClick={() => void navigateGame("last")}>Last game in results</button>
+                  <button disabled={!count} onClick={() => void navigateGame("random")}>Random game in results</button>
+                  <button disabled={!count || !!openingGame} onClick={() => { setJumpGame("1"); setDialog("jumpGame"); }}>Go to game number…</button>
+                  <button disabled={job || saving} onClick={() => save(true)}>
+                    {redirectsSave ? `Save a copy to ${saveDestinationName}` : "Save as new game"}
+                  </button>
+                  {referenceDatabase && ws.record && <button disabled={job || saving} onClick={() => save(false, true)}>
+                    Replace game in reference database
+                  </button>}
+                  <button onClick={() => setDialog("headers")}>
+                    Edit game information
+                  </button>
+                  <button onClick={() => exportGames("current")}>
+                    Export current game
+                  </button>
+                  <button disabled={copying || !ws.current} onClick={() => copyGames("line")}>Copy previous moves</button>
+                  <button onClick={() => setDialog("print")}>Print game / Export diagram…</button>
+                  <button onClick={() => download(new Blob([positionEpd(ws.tree, ws.current)], { type: "text/plain" }), "position.epd")}>Export position as EPD</button>
+                  <label className="fb-menu-setting">Replay interval
+                    <select aria-label="Replay interval" value={replaySeconds} onChange={(event) => {
+                      const value = Number(event.target.value);
+                      setReplaySeconds(value);
+                      try { localStorage.setItem("freebase.replaySeconds", String(value)); } catch { /* Optional preference. */ }
+                    }}>
+                      {[0.5, 1, 2, 3, 5].map((n) => <option key={n} value={n}>{n} s</option>)}
+                    </select>
+                  </label>
+                  <label className="fb-menu-setting"><input type="checkbox" checked={wheelReplay} onChange={(event) => {
+                    setWheelReplay(event.target.checked);
+                    try { localStorage.setItem("freebase.wheelReplay", String(event.target.checked)); } catch { /* Optional preference. */ }
+                  }} />Mouse wheel replays moves</label>
+                  <button
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(node.fen)
+                        .then(() => setNotice("Position copied as FEN."))
+                        .catch(handleError);
+                    }}
+                  >
+                    Copy FEN
+                  </button>
+                  <button
+                    disabled={job}
+                    onClick={() => {
+                      const name = window.prompt(
+                        "Database name",
+                        library?.name,
+                      );
+                      if (name)
+                        db.request("rename", { db: active, name })
+                          .then(refresh)
+                          .catch(handleError);
+                    }}
+                  >
+                    Rename database
+                  </button>
+                  <button
+                    disabled={job}
+                    onClick={() => setDialog("duplicates")}
+                  >
+                    Review duplicates…
+                  </button>
+                  <button disabled={job || !library} onClick={() => setDialog("trash")}>Trash…</button>
+                </div>
+              </details>
+            </div>
+          </div>
+          {recoverable.filter((d) => d.db === active).map((draft) => <div className="fb-recovery" key={draft.id}>
+            <span>Unsaved analysis · {draft.label} · {new Date(draft.updated).toLocaleString()}</span>
+            <button disabled={job} onClick={() => void restoreDraft(draft)}>Restore analysis</button>
+            <button disabled={job} onClick={() => {
+              void removeDraft(draft.id, draft.updated).then(() => setRecoverable((all) => all.filter((d) => d.id !== draft.id))).catch(handleError);
+            }}>Discard recovery copy</button>
+          </div>)}
+          {(notice || error || progress) && (
+            <div
+              className={`fb-status ${error ? "error" : ""}`}
+              role={error ? "alert" : "status"}
+            >
+              {error || progress?.message || notice}
+              {progress?.total ? (
+                <progress value={progress.current || 0} max={progress.total} />
+              ) : null}
+              {job ? (
+                <button onClick={() => cancelRef.current?.()}>Stop</button>
+              ) : (
+                <button
+                  aria-label="Dismiss message"
+                  onClick={() => {
+                    setError("");
+                    setNotice("");
+                  }}
+                >
+                  ×
+                </button>
+              )}
+              {(importReport?.rejectedCount > 0 ||
+                importReport?.conversionNote) && (
+                <button
+                  onClick={() =>
+                    download(
+                      new Blob([JSON.stringify(importReport, null, 2)], {
+                        type: "application/json",
+                      }),
+                      "import-report.json",
+                    )
+                  }
+                >
+                  Download import report
+                </button>
+              )}
+            </div>
+          )}
+          <div className="fb-study">
+            <section ref={boardColumn} className="fb-board-column" onPointerDownCapture={(event) => {
+              if ((event.target as HTMLElement).closest('.fb-board')) setAutoplay(false);
+            }}>
+              <div className="fb-player">
+                <span className="fb-avatar dark">♚</span>
+                <div>
+                  {ws.tree.headers[orientation === "white" ? "Black" : "White"]}
+                  <small>
+                    {ws.tree.headers[
+                      orientation === "white" ? "BlackElo" : "WhiteElo"
+                    ] || "Black / White"}
+                  </small>
+                </div>
+                <span className="fb-result-pill">{ws.tree.headers.Result}</span>
+              </div>
+              <Board
+                comment={node.comment}
+                onDraw={(shapes) => {
+                  if (job) return;
+                  update((w) => {
+                    const tree = structuredClone(w.tree);
+                    tree.nodes[w.current].comment = withDrawings(tree.nodes[w.current].comment, shapes);
+                    return { ...w, tree, dirty: true };
+                  });
+                }}
+                fen={node.fen}
+                orientation={orientation}
+                boardStyle={boardStyle}
+                lastMove={node.uci}
+                onMove={makeMove}
+                disabled={
+                  job ||
+                  thinking ||
+                  (!!play && (boardPosition.turn() !== play.side || boardPosition.isGameOver()))
+                }
+              />
+              <div className="fb-player fb-player-bottom">
+                <span className="fb-avatar light">♔</span>
+                <div>
+                  {ws.tree.headers[orientation === "white" ? "White" : "Black"]}
+                  <small>
+                    {positionStatus(boardPosition)}
+                    {thinking ? " · thinking…" : ""}
+                  </small>
+                </div>
+                <div className="fb-board-controls">
+                  <div className="fb-board-styles" role="group" aria-label="Board style">
+                    {(["2d", "3d"] as const).map((style) => (
+                      <button
+                        key={style}
+                        aria-pressed={boardStyle === style}
+                        onClick={() => setBoardStyle(style)}
+                        title={style === "2d" ? "Flat pieces" : "3D Staunton pieces"}
+                      >
+                        {style.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() =>
+                      setOrientation((o) => (o === "white" ? "black" : "white"))
+                    }
+                  >
+                    Flip board
+                  </button>
+                </div>
+              </div>
+              <div className="fb-navigation">
+                <button aria-label="First move" disabled={!!openingGame || !ws.current} onClick={() => select(0)}>
+                  ⇤
+                </button>
+                <button aria-label="Previous move" disabled={!!openingGame || node.parent === null} onClick={back}>
+                  ←
+                </button>
+                <span>
+                  {ws.current ? <FigurineMove san={moveLabel(ws.tree, ws.current)} /> : "Starting position"}
+                </span>
+                <button aria-label={autoplay ? "Pause replay" : "Auto replay"} aria-pressed={autoplay}
+                  title={autoplay ? "Pause replay" : `Auto replay · ${replaySeconds} seconds per move (change in More)`}
+                  disabled={!autoplay && (!node.children.length || !!play || job || !!openingGame)}
+                  onClick={() => setAutoplay((playing) => !playing)}>{autoplay ? "Ⅱ" : "▷"}</button>
+                <button aria-label="Next move" disabled={!!openingGame || !node.children.length} onClick={next}>
+                  →
+                </button>
+                <button aria-label="Last move" disabled={!!openingGame || !node.children.length} onClick={end}>
+                  ⇥
+                </button>
+              </div>
+              {node.children.length > 1 && (
+                <div className="fb-branches">
+                  <span>Continue with</span>
+                  {node.children.map((id) => (
+                    <button
+                      className={
+                        (ws.preferred[ws.current] ?? node.children[0]) === id
+                          ? "chosen"
+                          : ""
+                      }
+                      key={id}
+                      aria-label={ws.tree.nodes[id].san}
+                      onClick={() => select(id)}
+                    >
+                      <FigurineMove san={ws.tree.nodes[id].san} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {play && (
+                <div className="fb-play-state">
+                  {boardPosition.isGameOver() ? `Practice ended · ${positionStatus(boardPosition).replace("Draw available", "Draw")}` : <>
+                    Playing as {play.side === "w" ? "White" : "Black"} against {engineName(play.mode)}
+                    {ENGINES[play.mode].skill ? ` · skill ${play.skill}` : " · full strength"}
+                  </>}
+                  <button
+                    onClick={() => {
+                      setPlay(null);
+                      playEngine.current?.close();
+                    }}
+                  >
+                    End practice
+                  </button>
+                </div>
+              )}
+              <p className="fb-board-hint">
+                ← → to replay{wheelReplay ? " · scroll over board to replay" : ""} · click a move to explore · right-drag to draw
+              </p>
+            </section>
+            <div className="fb-analysis-column">
+              <section className="fb-game" ref={gamePanel}>
+                <div className="fb-section-head">
+                  <div>
+                    <strong>{ws.tree.headers.Event}</strong>
+                    <span className="fb-muted">
+                      {ws.tree.headers.Site} · {ws.tree.headers.Date}
+                      {ws.tree.headers.ECO ? " · " + ws.tree.headers.ECO : ""}
+                    </span>
+                  </div>
+                  <div className="fb-game-controls">
+                    <button disabled={!count || !!openingGame} title="Previous game in current results" aria-label="Previous game" onClick={() => void navigateGame("previous")}>↑</button>
+                    <button disabled={!count || !!openingGame} title="Next game in current results" aria-label="Next game" onClick={() => void navigateGame("next")}>↓</button>
+                    <select aria-label="Recent games" value="" onChange={(e) => { if (e.target.value) void loadGame(e.target.value); }}>
+                      <option value="">Recent games</option>
+                      {(recentGames[active] || []).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                    </select>
+                    <button disabled={job} onClick={() => { cancelStartupResume(); setDialog("headers"); }}>Edit info</button>
+                    <button disabled={job || !!play || !node.children.length} onClick={() => setDialog("training")}>Practice game</button>
+                  </div>
+                </div>
+                {resumeStorageMessage && <small aria-live="polite">{resumeStorageMessage}</small>}
+                <OpeningName tree={ws.tree} current={ws.current} disabled={job} onApply={(opening) => update((w) => ({ ...w,
+                  tree: { ...w.tree, headers: { ...w.tree.headers, ECO: opening.eco, Opening: opening.name } }, dirty: true,
+                }))} />
+                <Notation
+                  orientation={orientation}
+                  tree={ws.tree}
+                  current={ws.current}
+                  onSelect={select}
+                />
+                {ws.dirty && recoveryStatus && <small className="fb-recovery-status" aria-live="polite">{recoveryStatus}</small>}
+                <EvaluationChart
+                  tree={ws.tree}
+                  current={ws.current}
+                  onSelect={select}
+                />
+                <div className="fb-annotation-tools">
+                  <button disabled={job} onClick={() => editDialog("comment")}>
+                    {node.comment ? "Edit comment" : "Add comment"}
+                  </button>
+                  <AnnotationSymbols nags={node.nags} disabled={job || ws.current === 0} onChange={annotate} />
+                  <button disabled={job || !ws.undo?.length} onClick={() => undoEdit("undo")} title="Undo edit (⌘/Ctrl Z)">Undo</button>
+                  <button disabled={job || !ws.redo?.length} onClick={() => undoEdit("redo")} title="Redo edit (⌘/Ctrl Shift Z)">Redo</button>
+                  <details className="fb-menu">
+                    <summary>Edit moves ▾</summary>
+                    <div>
+                      <button disabled={job || !ws.current} onClick={() => editDialog("before")}>Comment before move</button>
+                      <button disabled={job} onClick={() => update((w) => {
+                        const tree = structuredClone(w.tree); tree.nodes[w.current].comment = toggleDiagram(tree.nodes[w.current].comment);
+                        return { ...w, tree, dirty: true };
+                      })}>{hasDiagram(node.comment) ? "Remove diagram" : "Insert diagram"}</button>
+                      <button disabled={job} onClick={() => editDialog("merge")}>Merge PGN analysis…</button>
+                      <button disabled={job || !ws.current} onClick={() => changeTree("promote")}>Make main line</button>
+                      <button disabled={job || !ws.current} onClick={() => changeTree("variationUp")}>Move variation up</button>
+                      <button disabled={job || !ws.current} onClick={() => changeTree("variationDown")}>Move variation down</button>
+                      <button disabled={job || !ws.current} onClick={() => changeTree("deleteMove")}>Delete this move and following</button>
+                      <button disabled={job || !node.children.length} onClick={() => changeTree("truncate")}>Delete following moves</button>
+                      <button disabled={job || !ws.current} onClick={() => changeTree("removePrevious")}>Start game from this position</button>
+                      <button disabled={job} onClick={() => changeTree("removeVariations")}>Remove all variations</button>
+                      <button disabled={job} onClick={() => changeTree("removeComments")}>Remove all comments</button>
+                      <button disabled={job} onClick={() => changeTree("removeSymbols")}>Remove all move symbols</button>
+                      <button disabled={job || boardPosition.isCheck()} onClick={() => makeMove("--")}>Insert null move (analysis only)</button>
+                      <label className="fb-menu-setting">Undo history
+                        <select aria-label="Undo history limit" value={editHistoryLimits.edits} onChange={(e) => changeEditHistoryLimits({ ...editHistoryLimits, edits: Number(e.target.value) })}>
+                          {EDIT_HISTORY_COUNTS.map((count) => <option key={count} value={count}>{count.toLocaleString()} edits</option>)}
+                        </select>
+                      </label>
+                      <label className="fb-menu-setting">Undo memory budget
+                        <select aria-label="Undo memory budget" value={editHistoryLimits.bytes / 1024 / 1024} onChange={(e) => changeEditHistoryLimits({ ...editHistoryLimits, bytes: Number(e.target.value) * 1024 * 1024 })}>
+                          {EDIT_HISTORY_MEMORY.map((mb) => <option key={mb} value={mb}>{mb} MB</option>)}
+                        </select>
+                      </label>
+                      <small>Large games may retain fewer edits. History resets when opening another game.</small>
+                    </div>
+                  </details>
+                </div>
+              </section>
+              <section className="fb-inspector">
+                <nav className="fb-tabs">
+                  {(
+                    [
+                      ["engine", "Engine"],
+                      ["tree", "Database tree"],
+                      ["book", "Opening book"],
+                      ["players", "Players"],
+                      ["preparation", "Preparation"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      className={panel === key ? "active" : ""}
+                      onClick={() => setPanel(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                {panel === "engine" && (
+                  <EnginePanel
+                    tree={ws.tree}
+                    current={ws.current}
+                    orientation={orientation}
+                    locked={job || !!play || dialog === "training" || dialog === "play"}
+                    onLine={addLine}
+                    onInsertBestMove={(move, origin) => {
+                      if (job) return;
+                      const at = origin ? engineOriginNode(origin, wsRef.current.tree) : wsRef.current.current;
+                      if (at < 0) { setError("The analyzed position is no longer in this game. Choose Follow board before inserting a move."); return; }
+                      try {
+                        const tree = insertEngineMove(wsRef.current.tree, at, move);
+                        setAutoplay(false);
+                        update((w) => ({ ...w, tree, dirty: true }));
+                        setNotice("Best move added. Save game to keep the edit.");
+                      } catch (error) { handleError(error); }
+                    }}
+                    onSaveLine={(line, engine, origin) => {
+                      if (job) return;
+                      const at = origin ? engineOriginNode(origin, wsRef.current.tree) : wsRef.current.current;
+                      if (at < 0) { setError("The analyzed position is no longer in this game. Choose Follow board before saving this line."); return; }
+                      try {
+                        const tree = insertEngineLine(wsRef.current.tree, at, line, engine);
+                        update((w) => ({ ...w, tree, dirty: true }));
+                        setNotice("Engine line and evaluation added. Save game to keep the analysis.");
+                      } catch (error) { handleError(error); }
+                    }}
+                    onPosition={returnToEnginePosition}
+                    onAnalyze={(mode, depth) => {
+                      setJobOptions({ mode, depth });
+                      setDialog("analyze");
+                    }}
+                    onPlay={(mode, skill) => {
+                      if (boardPosition.isGameOver()) { setNotice(`This practice position is finished: ${positionStatus(boardPosition)}. Choose an earlier move or another position.`); return; }
+                      const side = boardPosition.turn();
+                      setOrientation(side === "w" ? "white" : "black");
+                      setPlay({ mode, skill, side });
+                    }}
+                    onPractice={(mode, skill) => { setPracticeOptions({ mode, skill }); setDialog("play"); }}
+                  />
+                )}
+                {panel === "tree" && (
+                  <div className="fb-tree">
+                    <div className="fb-section-head">
+                      <label>
+                        Reference database
+                        <select
+                          value={reference || active}
+                          onChange={(e) => setReference(e.target.value)}
+                        >
+                          {libraries.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <span className="fb-muted">
+                        {treePending
+                          ? "Searching positions…"
+                          : `${treeResult.total} matching games`}
+                      </span>
+                    </div>
+                    <details className="fb-reference-filters">
+                      <summary>Reference filters{treeUseFilter || treeRating || treeFrom || treeTo ? " · active" : ""}</summary>
+                      <div className="fb-filters">
+                        <label className="fb-check"><input type="checkbox" checked={treeUseFilter} onChange={(e) => setTreeUseFilter(e.target.checked)} />Use game-list filters</label>
+                        <label>Reference minimum average Elo<input type="number" min={0} max={4000} value={treeRating || ""} onChange={(e) => setTreeRating(Math.max(0, Math.min(4000, Number(e.target.value))))} /></label>
+                        <label>Reference from<input type="date" value={treeFrom} onChange={(e) => setTreeFrom(e.target.value)} /></label>
+                        <label>Reference to<input type="date" value={treeTo} onChange={(e) => setTreeTo(e.target.value)} /></label>
+                        <button onClick={() => { setTreeUseFilter(false); setTreeRating(0); setTreeFrom(""); setTreeTo(""); }}>Clear reference filters</button>
+                      </div>
+                    </details>
+                    <label className="fb-check fb-reference-details"><input type="checkbox" checked={treeDetails} onChange={(e) => setTreeDetails(e.target.checked)} />Player ratings and dates</label>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Move</th>
+                          <th>Games</th>
+                          <th>% games</th>
+                          <th title="White wins plus half the draws, among completed games">White score</th>
+                          <th>White / Draw / Black</th>
+                          {treeDetails && <><th title="Average rating of the player who made this move, excluding unknown ratings">Avg Elo</th><th>Latest year</th></>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {treeResult.moves.map((m: any) => (
+                          <tr key={m.uci}>
+                            <td>
+                              <CandidateMove fen={node.fen} uci={m.uci} san={m.san} orientation={orientation} onClick={() => makeMove(m.uci)} />
+                            </td>
+                            <td>{m.games}</td>
+                            <td>{treeResult.total ? (100 * m.games / treeResult.total).toFixed(1) + "%" : "—"}</td>
+                            <td>{m.white + m.draws + m.black ? (100 * (m.white + m.draws / 2) / (m.white + m.draws + m.black)).toFixed(1) + "%" : "—"}</td>
+                            <td>
+                              <div className="fb-wdl">
+                                <span style={{ flex: m.white || 0.01 }}>
+                                  {m.white || ""}
+                                </span>
+                                <span style={{ flex: m.draws || 0.01 }}>
+                                  {m.draws || ""}
+                                </span>
+                                <span style={{ flex: m.black || 0.01 }}>
+                                  {m.black || ""}
+                                </span>
+                              </div>
+                            </td>
+                            {treeDetails && <>
+                              <td title={m.details?.ratedGames ? `Based on ${m.details.ratedGames} rated games` : "No known rating for the player making this move"}>{m.details?.ratedGames ? Math.round(m.details.eloSum / m.details.ratedGames) : "—"}</td>
+                              <td>{m.details?.latestYear || "—"}</td>
+                            </>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {treeDetails && <p className="fb-muted">Avg Elo is the rating of the player making each move; unknown ratings are omitted. Latest year comes from the game dates.</p>}
+                    {!treePending && !treeResult.moves.length && (
+                      <p className="fb-empty">
+                        No continuations in this database. Play back a move or
+                        choose another database.
+                      </p>
+                    )}
+                    {treeResult.index && (
+                      <p className="fb-muted">
+                        {treeResult.index}
+                        {treeResult.legacy
+                          ? " · Rebuild the position index to upgrade older games."
+                          : ""}
+                      </p>
+                    )}
+                    <button
+                      onClick={() => {
+                        if (reference && reference !== active)
+                          changeDb(reference);
+                        setFilter({ ...treeSearch, position: node.fen });
+                      }}
+                    >
+                      Show games with this position
+                    </button>
+                  </div>
+                )}
+                <div hidden={panel !== "book"}>
+                  <BookPanel orientation={orientation} onManage={() => setAutoplay(false)} fen={node.fen} onMove={makeMove} active={panel === "book"} incoming={builtBook} disabled={job} onBuild={() => { setBookName((library?.name || "My") + " opening book"); setBookScope(selected.size ? "selection" : "all"); setDialog("buildBook"); }} />
+                </div>
+                {panel === "players" && <StatisticsPanel stats={stats} onSearch={(q) => {
+                  setFilter({ ...search, playerNames: undefined, playerColor: undefined, ...q });
+                  if (q.white && q.exactPlayers) setPreparationSeed({ name: q.white, token: Date.now() });
+                }} onGame={(id) => void loadGame(id)} onPrepare={(name) => { setPreparationSeed({ name, token: Date.now() }); setPanel("preparation"); }} />}
+                {library && <div hidden={panel !== "preparation"}>
+                  <PreparationPanel key={library.id} client={db} library={library} libraries={libraries} fen={node.fen} revision={revision} seed={preparationSeed}
+                    onSearch={(q) => { setFilter(q); setSort({ column: "date", direction: "desc" }); }}
+                    onGame={(id) => void loadGame(id)}
+                    onExplore={(q) => {
+                      setFilter(q); setReference(library.id); setTreeUseFilter(true);
+                      setTreeRating(0); setTreeFrom(""); setTreeTo(""); setPanel("tree");
+                    }} />
+                </div>}
+              </section>
+            </div>
+          </div>
+          <section className="fb-games">
+            <div className="fb-games-head">
+              <div>
+                <strong>Games</strong>
+                <span className="fb-muted">
+                  {queryPending ? "Searching…" : queryError ? "Search failed" : `${count.toLocaleString()} of ${library?.count.toLocaleString() || 0}`}
+                  {selected.size ? ` · ${selected.size} selected` : ""}
+                </span>
+                {openingGame && (
+                  <span className="fb-muted" role="status">Opening game…</span>
+                )}
+              </div>
+              <input
+                className="fb-search"
+                placeholder="Search players or events…"
+                aria-label="Search games"
+                value={search.headerText || ""}
+                onChange={(e) => setFilter({ ...search, headerText: e.target.value })}
+              />
+              <button
+                className={advanced ? "selected" : ""}
+                onClick={() => setAdvanced(!advanced)}
+              >
+                Filters
+              </button>
+              <button
+                onClick={() => setFilter({ ...search, position: node.fen })}
+              >
+                This position
+              </button>
+              <button className={search.scout ? "selected" : ""} onClick={() => setDialog("pattern")}>Find pattern…</button>
+              <details className="fb-menu">
+                <summary>Database actions ▾</summary>
+                <div>
+                  <button disabled={job || copying} onClick={() => copyGames(selected.size ? "selection" : "current")}>
+                    Copy {selected.size ? "selected games" : "current game"}
+                  </button>
+                  <button
+                    disabled={job || copying || !clipboard}
+                    onClick={() => runImport(undefined, clipboard?.pgn)}
+                  >
+                    Paste games{clipboard ? ` (${clipboard.count})` : ""}
+                  </button>
+                  <button disabled={job || copying || !selected.size} onClick={mergeSelected}>
+                    Merge selected into this game
+                  </button>
+                  <button
+                    onClick={() => {
+                      setText("");
+                      setDialog("paste");
+                    }}
+                  >
+                    Paste PGN text…
+                  </button>
+                  <button onClick={() => exportGames("all")}>
+                    Export entire database
+                  </button>
+                  <button disabled={job} onClick={rebuildPositionIndex}>
+                    Rebuild position index
+                  </button>
+                  <button disabled={job || referenceDatabase || !library?.count} title={referenceDatabase ? "Reference databases allow individual game replacement only" : undefined} onClick={() => setDialog("batchHeaders")}>
+                    Edit game headers…
+                  </button>
+                  <button onClick={() => exportGames("filter")}>
+                    Export filtered games
+                  </button>
+                  <button disabled={job || queryPending || !count} onClick={() => { setPrintSelection({ db: active, search: { ...search }, sort: sort && { ...sort }, title: library?.name || "Games" }); setDialog("printGames"); }}>
+                    Print filtered games…
+                  </button>
+                  <button disabled={job || !selected.size} onClick={() => { setPrintSelection({ db: active, ids: [...selected], sort: sort && { ...sort }, title: library?.name || "Games" }); setDialog("printGames"); }}>
+                    Print selected games…
+                  </button>
+                  <button
+                    disabled={!selected.size}
+                    onClick={() => exportGames("selection")}
+                  >
+                    Export selected games
+                  </button>
+                  <button
+                    disabled={job || referenceDatabase || !selected.size}
+                    onClick={async () => {
+                      if (
+                        window.confirm(
+                          `Move ${selected.size} selected games to Trash? You can restore them later.`,
+                        )
+                      ) {
+                        setJob(true); setError("");
+                        try {
+                          const task = db.request("deleteGames", { db: active, ids: [...selected], revisions: selectedRevisions.current }, setProgress);
+                          cancelRef.current = task.cancel;
+                          const removed = await task;
+                          setSelected(new Set()); await refresh(); setNotice(`${removed} games moved to Trash.`);
+                        } catch (error) { handleError(error); await refresh(); }
+                        finally { setJob(false); setProgress(null); cancelRef.current = null; }
+                      }
+                    }}
+                  >
+                    Move selected games to Trash…
+                  </button>
+                </div>
+              </details>
+            </div>
+            {advanced && (
+              <div className="fb-filters">
+                {(["white", "black", "event", "eco"] as const).map((k) => (
+                  <label key={k}>
+                    {k}
+                    <input
+                      value={search[k] || ""}
+                      onChange={(e) =>
+                        setFilter({ ...search, [k]: e.target.value })
+                      }
+                    />
+                  </label>
+                ))}
+                <label className="fb-check"><input type="checkbox" checked={!!search.eventExact} onChange={(e) => setFilter({ ...search, eventExact: e.target.checked })}/>Exact event name</label>
+                <label className="fb-check"><input type="checkbox" checked={!!search.ignoreColors} onChange={(e) => setFilter({ ...search, ignoreColors: e.target.checked })}/>Players in either color</label>
+                <label className="fb-check"><input type="checkbox" checked={!!search.exactPlayers} onChange={(e) => setFilter({ ...search, exactPlayers: e.target.checked })}/>Exact player names</label>
+                <label>
+                  Result
+                  <select
+                    value={search.result || ""}
+                    onChange={(e) =>
+                      setFilter({ ...search, result: e.target.value })
+                    }
+                  >
+                    <option value="">Any result</option>
+                    {["1-0", "0-1", "1/2-1/2", "*"].map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  From
+                  <input
+                    type="date"
+                    value={search.from || ""}
+                    onChange={(e) =>
+                      setFilter({ ...search, from: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  To
+                  <input
+                    type="date"
+                    value={search.to || ""}
+                    onChange={(e) =>
+                      setFilter({ ...search, to: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Min. average Elo
+                  <input
+                    type="number"
+                    value={search.rating || ""}
+                    onChange={(e) =>
+                      setFilter({ ...search, rating: Number(e.target.value) })
+                    }
+                  />
+                </label>
+                <label className="fb-check">
+                  <input
+                    type="checkbox"
+                    checked={!!search.annotated}
+                    onChange={(e) =>
+                      setFilter({ ...search, annotated: e.target.checked })
+                    }
+                  />{" "}
+                  Annotated
+                </label>
+                <button
+                  onClick={() =>
+                    setFilter({ ...search, material: materialKey(node.fen) })
+                  }
+                >
+                  Same material
+                </button>
+                <button
+                  onClick={() =>
+                    setFilter({ ...search, pawns: pawnKey(node.fen) })
+                  }
+                >
+                  Same pawn structure
+                </button>
+                <details className="fb-extra-filters">
+                  <summary>More header filters</summary>
+                  <div className="fb-filters">
+                    {([['site', 'Site'], ['round', 'Round'], ['annotator', 'Annotator'], ['source', 'Source']] as const).map(([key, label]) => <label key={key}>{label}<input value={search[key] || ""} onChange={(e) => setFilter({ ...search, [key]: e.target.value })} /></label>)}
+                    {([['whiteMin', 'White Elo minimum'], ['whiteMax', 'White Elo maximum'], ['blackMin', 'Black Elo minimum'], ['blackMax', 'Black Elo maximum']] as const).map(([key, label]) => <label key={key}>{label}<input type="number" min={0} max={10000} value={search[key] ?? ""} onChange={(e) => setFilter({ ...search, [key]: e.target.value === "" ? undefined : Math.max(0, Math.min(10000, Number(e.target.value))) })} /></label>)}
+                    {([['minMoves', 'Minimum moves'], ['maxMoves', 'Maximum moves']] as const).map(([key, label]) => <label key={key}>{label}<input type="number" min={0} max={10000} step={1} value={search[key] ?? ""} onChange={(e) => setFilter({ ...search, [key]: e.target.value === "" ? undefined : Math.max(0, Math.min(10000, Math.floor(Number(e.target.value)))) })} /></label>)}
+                  </div>
+                  <small className="fb-muted">Rating ranges refer to the actual White and Black pieces, even with either-color player matching. Games with unknown ratings are excluded when a range is set.</small>
+                  <p className="fb-muted">Length counts played moves in the main line, rounded up to White/Black move pairs. It excludes variations and ignores the starting move number of a position study.</p>
+                </details>
+                <SavedSearches search={search} sort={sort} onLoad={(q, order) => { setFilter(q); setSort(order); }} />
+              </div>
+            )}
+            {hasSearchFilters(search) && (
+              <div className="fb-active-filter">
+                {search.scout ? "Scoutfish pattern · main lines" : search.position
+                  ? "Exact position · transpositions included"
+                  : search.material
+                    ? "Material filter"
+                    : search.pawns
+                      ? "Pawn structure filter"
+                      : "Search active"}
+                {search.scout && <><button onClick={() => setDialog("pattern")}>Edit pattern</button><button onClick={() => setFilter({ ...search, scout: undefined })}>Remove pattern</button></>}
+                <button onClick={() => setFilter({})}>Clear filters ×</button>
+                {(search.playerNames?.length || search.ecoGroup || search.openingCodes || search.yearFrom !== undefined || search.yearTo !== undefined) && <span className="fb-prep-filter-summary">
+                  {search.playerNames?.join(" / ")}{search.playerNames?.length ? ` · ${search.playerColor === "white" ? "White" : search.playerColor === "black" ? "Black" : "either color"}` : ""}
+                  {search.openingCodes || search.ecoGroup ? ` · ${search.openingCodes?.join(", ") || search.ecoGroup}` : ""}
+                  {search.yearFrom !== undefined || search.yearTo !== undefined ? ` · ${search.yearFrom ?? "earliest"}–${search.yearTo ?? "latest"}` : ""}
+                </span>}
+              </div>
+            )}
+            {(selected.size > 0 || clipboard) && (
+              <div className="fb-game-transfers" role="group" aria-label="Copy and paste games">
+                {selected.size > 0 && (
+                  <div>
+                    <button
+                      className="primary"
+                      disabled={job || copying}
+                      onClick={() => copyGames("selection")}
+                    >
+                      {copying ? "Copying…" : `Copy ${selected.size} ${selected.size === 1 ? "game" : "games"}`}
+                    </button>
+                    <button className="fb-link" onClick={() => setSelected(new Set())}>
+                      Clear selection
+                    </button>
+                  </div>
+                )}
+                {clipboard && (
+                  <div>
+                    <button
+                      disabled={job || copying || !active}
+                      onClick={() => runImport(undefined, clipboard.pgn)}
+                    >
+                      Paste {clipboard.count} {clipboard.count === 1 ? "game" : "games"}
+                    </button>
+                    <span>into <strong>{saveDestinationName}</strong></span>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="fb-game-table" aria-busy={queryPending}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Select visible games"
+                        checked={
+                          !!rows.length && rows.every((r) => selected.has(r.id))
+                        }
+                        onChange={(e) =>
+                          setSelected((s) => {
+                            const n = new Set(s);
+                            rows.forEach((r) => {
+                              if (e.target.checked) { if (!n.has(r.id)) selectedRevisions.current[r.id] = r.revision; n.add(r.id); }
+                              else { n.delete(r.id); delete selectedRevisions.current[r.id]; }
+                            });
+                            return n;
+                          })
+                        }
+                      />
+                    </th>
+                    {gameColumns.map((column) => (
+                      <th
+                        key={column.key}
+                        className="fb-sort-header"
+                        scope="col"
+                        aria-sort={sort?.column === column.key ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
+                      >
+                        <button
+                          className="fb-sort-column"
+                          aria-label={`Sort by ${column.label}`}
+                          title={column.key === "date" ? "Sort by date; newest first on first click" : `Sort by ${column.label}`}
+                          onClick={() => {
+                            prepareQuery();
+                            cancelStartupResume();
+                            setSort({
+                              column: column.key,
+                              direction: sort?.column === column.key ? (sort.direction === "asc" ? "desc" : "asc") : column.first,
+                            });
+                            setOffset(0);
+                          }}
+                        >
+                          {column.key.endsWith("Elo") ? "Elo" : column.label}
+                          <span aria-hidden="true">{sort?.column === column.key ? (sort.direction === "asc" ? " ↑" : " ↓") : " ↕"}</span>
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr
+                      key={r.id}
+                      className={ws.record?.id === r.id ? "current" : ""}
+                      tabIndex={0}
+                      aria-label={`Open ${r.headers.White} – ${r.headers.Black}`}
+                      aria-current={ws.record?.id === r.id ? true : undefined}
+                      aria-busy={openingGame === r.id || undefined}
+                      onClick={() => loadGame(r.id)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.target === e.currentTarget &&
+                          (e.key === "Enter" || e.key === " ")
+                        ) {
+                          e.preventDefault();
+                          void loadGame(r.id);
+                        }
+                      }}
+                    >
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${r.headers.White} – ${r.headers.Black}`}
+                          checked={selected.has(r.id)}
+                          onChange={(e) =>
+                            setSelected((s) => {
+                              const n = new Set(s);
+                              if (e.target.checked) { selectedRevisions.current[r.id] = r.revision; n.add(r.id); }
+                              else { n.delete(r.id); delete selectedRevisions.current[r.id]; }
+                              return n;
+                            })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <button>{r.headers.White}</button>
+                      </td>
+                      <td>{r.whiteElo || "—"}</td>
+                      <td>
+                        <button>{r.headers.Black}</button>
+                      </td>
+                      <td>{r.blackElo || "—"}</td>
+                      <td>{r.result}</td>
+                      <td>{r.headers.Event}</td>
+                      <td>{r.date}</td>
+                      <td>{r.eco || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {(queryPending || queryError) && (
+                <div className="fb-empty-database" aria-live="polite">
+                  <strong>{queryPending ? "Searching games…" : "Search could not finish"}</strong>
+                  <p>{queryPending ? queryProgress?.message || "You can keep typing or change the filters." : queryError}</p>
+                  {queryPending && queryProgress?.total ? <progress value={queryProgress.current || 0} max={queryProgress.total} /> : null}
+                  {queryPending && search.scout && <button onClick={() => setFilter({ ...search, scout: undefined })}>Cancel pattern search</button>}
+                </div>
+              )}
+              {!queryPending && !queryError && !rows.length && (
+                <div className="fb-empty-database">
+                  <span>▤</span>
+                  <strong>
+                    {search.position
+                      ? "No games reach this position"
+                      : library?.count
+                        ? "No games match your filters"
+                        : "Your chess library starts here"}
+                  </strong>
+                  <p>
+                    {library?.count
+                      ? "Try a broader search or choose another database."
+                      : "Open a PGN or ChessBase database. Games are indexed and saved locally."}
+                  </p>
+                  {!library?.count && (
+                    <button
+                      disabled={job}
+                      onClick={() => filesRef.current?.click()}
+                    >
+                      Open a database
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="fb-pagination">
+              <span>
+                {queryPending ? "Searching…" : count
+                  ? `${offset + 1}–${Math.min(offset + 50, count)} of ${count.toLocaleString()}`
+                  : "0 games"}
+              </span>
+              <button
+                disabled={queryPending || !offset}
+                onClick={() => { prepareQuery(); setOffset(Math.max(0, offset - 50)); }}
+              >
+                ← Previous
+              </button>
+              <button
+                disabled={queryPending || offset + 50 >= count}
+                onClick={() => { prepareQuery(); setOffset(offset + 50); }}
+              >
+                Next →
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+      {dialog && (
+        <div
+          className="fb-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDialog(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={dialog}
+            className="fb-dialog"
+          >
+            <button
+              className="fb-dialog-close"
+              aria-label="Close dialog"
+              onClick={() => setDialog(null)}
+            >
+              ×
+            </button>
+            {dialog === "pattern" && <PatternSearch fen={node.fen} value={search.scout} onCancel={() => setDialog(null)} onApply={(scout) => { setDialog(null); setFilter({ ...search, scout }); }} />}
+            {dialog === "jumpGame" && <form onSubmit={(event) => {
+              event.preventDefault(); const index = Number(jumpGame) - 1;
+              if (!Number.isInteger(index) || index < 0 || index >= count) return;
+              setDialog(null); void navigateGame("first", index);
+            }}><h2>Go to game number</h2><p>Choose 1–{count.toLocaleString()} in the current filtered and sorted results.</p>
+              <label>Game number<input autoFocus required type="number" min="1" max={count} step="1" value={jumpGame} onChange={(event) => setJumpGame(event.target.value)} /></label>
+              <div className="fb-actions"><button className="primary">Open game</button><button type="button" onClick={() => setDialog(null)}>Cancel</button></div>
+            </form>}
+            {onlineSource && (
+              <form onSubmit={(e) => { e.preventDefault(); void importOnlineGames(onlineSource); }}>
+                <h2>Import from {gameSources[onlineSource].label}</h2>
+                <p>Create a new database from a player’s most recent completed standard games. Games are downloaded directly from {gameSources[onlineSource].label} and saved in this browser.</p>
+                <div className="fb-header-fields">
+                  <label>
+                    {gameSources[onlineSource].label} username
+                    <input
+                      autoFocus required autoCapitalize="none" spellCheck={false}
+                      placeholder="Your username"
+                      value={onlineUsers[onlineSource]}
+                      onChange={(e) => { setOnlineUsers((users) => ({ ...users, [onlineSource]: e.target.value })); setOnlineError(""); }}
+                    />
+                  </label>
+                  <label>
+                    Number of games
+                    <input
+                      type="number" min="1" max={gameSources[onlineSource].maxCount} step="1" required
+                      value={onlineCount}
+                      onChange={(e) => { setOnlineCount(e.target.value); setOnlineError(""); }}
+                    />
+                  </label>
+                </div>
+                <p>Both colors and all standard time controls. No sign-in needed. If fewer games are available, those will be imported.</p>
+                {onlineSource === "chesscom" && <p>Chess.com’s public archives may take time to include newly finished games.</p>}
+                {onlineError && <p role="alert">{onlineError}</p>}
+                <div className="fb-actions">
+                  <button type="button" onClick={() => setDialog(null)}>Cancel</button>
+                  <button className="primary" type="submit" disabled={job || !onlineUsers[onlineSource].trim()}>Create database and import</button>
+                </div>
+              </form>
+            )}
+            {dialog === "fen" && <PositionSetup fen={node.fen} onCancel={() => setDialog(null)} onApply={(fen) => {
+              if (!safeLeave()) return;
+              update(() => ({ tree: blankGame(fen), current: 0, record: null, dirty: true, preferred: {} }), false);
+              setPlay(null);
+              setDialog(null);
+            }} />}
+            {["paste", "comment", "before", "merge"].includes(dialog) && (
+              <>
+                <h2>
+                  {dialog === "merge" ? "Merge analysis into this game" : dialog === "before" ? "Comment before move" : dialog === "paste"
+                    ? "Paste a game"
+                    : dialog === "fen"
+                      ? "Set a position"
+                      : "Position comment"}
+                </h2>
+                <p>
+                  {dialog === "merge" ? "Paste one or several games (up to 100), starting at this game’s root or the displayed position. Your main line, game information and existing notes are kept. The merge can be undone." : dialog === "paste"
+                    ? `Paste one PGN to edit, or import games into “${saveDestinationName}”. Open as game lets you edit before saving.`
+                    : dialog === "fen"
+                      ? "Paste a FEN, including side to move and castling rights."
+                      : "Comments stay with this move when you save or export the game."}
+                </p>
+                {(dialog === "paste" || dialog === "merge") && clipboard && (
+                  <button className="fb-paste-copy" onClick={() => setText(clipboard.pgn)}>
+                    Use copied {clipboard.count === 1 ? "game" : `games (${clipboard.count})`}
+                  </button>
+                )}
+                <textarea
+                  autoFocus
+                  aria-label={
+                    dialog === "paste" || dialog === "merge"
+                      ? "PGN text"
+                      : dialog === "fen"
+                        ? "FEN"
+                        : "Comment"
+                  }
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                />
+                <div className="fb-actions">
+                  {dialog === "paste" && (
+                    <button
+                      disabled={!text.trim()}
+                      onClick={() => {
+                        setDialog(null);
+                        runImport(undefined, text);
+                      }}
+                    >
+                      {redirectsSave ? `Import into ${saveDestinationName}` : "Import into database"}
+                    </button>
+                  )}
+                  <button className="primary" disabled={(dialog === "paste" || dialog === "merge") && !text.trim()} onClick={applyDialog}>
+                    {dialog === "paste" ? "Open as game" : dialog === "merge" ? "Merge analysis" : "Apply"}
+                  </button>
+                </div>
+              </>
+            )}
+            {dialog === "headers" && (
+              <>
+                <h2>Game information</h2>
+                <div className="fb-header-fields">
+                  {[
+                    "White",
+                    "WhiteElo",
+                    "Black",
+                    "BlackElo",
+                    "Event",
+                    "Site",
+                    "Date",
+                    "Round",
+                    "Result",
+                    "ECO",
+                  ].map((k) => (
+                    <label key={k}>
+                      {k}
+                      <input
+                        disabled={job}
+                        value={headerDraft[k] || ""}
+                        onChange={(e) => setHeaderDraft((h) => ({ ...h, [k]: e.target.value }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <button className="primary" disabled={job} onClick={() => {
+                  update((w) => ({ ...w, tree: { ...w.tree, headers: headerDraft }, dirty: true }));
+                  setDialog(null);
+                }}>
+                  Done
+                </button>
+              </>
+            )}
+            {dialog === "analyze" && (
+              <>
+                <h2>Analyze games</h2>
+                <p>
+                  {engineName(jobOptions.mode)} checks the selected moves, records evaluations, and can add
+                  alternatives at mistakes. Existing comments and variations are
+                  kept. Each completed move is saved locally.
+                </p>
+                <label>
+                  Engine
+                  <select aria-label="Analysis engine" value={jobOptions.mode}
+                    onChange={(e) => setJobOptions((o) => ({ ...o, mode: e.target.value as EngineMode }))}>
+                    {Object.entries(ENGINES).map(([id, engine]) => (
+                      <option key={id} value={id}>{engine.name} · {engine.size}</option>
+                    ))}
+                  </select>
+                </label>
+                <br />
+                <div className="fb-analysis-options">
+                  <label>Analyze side<select value={analysisOptions.side} onChange={(e) => setAnalysisOptions((o) => ({ ...o, side: e.target.value as AnalysisOptions["side"] }))}>
+                    <option value="both">Both sides</option><option value="white">White</option><option value="black">Black</option>
+                  </select></label>
+                  <label>From move<input type="number" min="1" value={analysisOptions.fromMove || 1} onChange={(e) => setAnalysisOptions((o) => ({ ...o, fromMove: Math.max(1, Number(e.target.value)) }))} /></label>
+                  <label>Through move<input type="number" min={analysisOptions.fromMove || 1} placeholder="End of game" value={analysisOptions.toMove || ""} onChange={(e) => setAnalysisOptions((o) => ({ ...o, toMove: Number(e.target.value) || undefined }))} /></label>
+                  <label>Search limit<select value={analysisLimit} onChange={(e) => setAnalysisLimit(e.target.value as "depth" | "time")}><option value="depth">Depth</option><option value="time">Time per position</option></select></label>
+                  {analysisLimit === "time" && <label>Seconds per position<input type="number" min="0.1" max="300" step="0.1" value={analysisSeconds} onChange={(e) => setAnalysisSeconds(Math.max(0.1, Math.min(300, Number(e.target.value))))} /></label>}
+                  <label>Mistake threshold (pawns)<input type="number" min="0.1" max="10" step="0.1" value={(analysisOptions.mistakeCp || 100) / 100} onChange={(e) => setAnalysisOptions((o) => ({ ...o, mistakeCp: Math.max(10, Math.min(1000, Number(e.target.value) * 100)) }))} /></label>
+                  <label><input type="checkbox" checked={analysisOptions.alternatives !== false} onChange={(e) => setAnalysisOptions((o) => ({ ...o, alternatives: e.target.checked }))} />Add better continuations</label>
+                </div>
+                <label>
+                  Games
+                  <select
+                    aria-label="Games"
+                    value={analysisScope}
+                    onChange={(e) =>
+                      setAnalysisScope(e.target.value as typeof analysisScope)
+                    }
+                  >
+                    <option value="current">
+                      Current game ({mainline(ws.tree).length} moves)
+                    </option>
+                    <option value="selection" disabled={!selected.size}>
+                      Selected games ({selected.size})
+                    </option>
+                    <option value="filter">All filtered games ({count})</option>
+                  </select>
+                </label>
+                <br />
+                <label>
+                  Depth per position
+                  <input
+                    type="number"
+                    min={4}
+                    max={24}
+                    value={jobOptions.depth}
+                    onChange={(e) =>
+                      setJobOptions((o) => ({
+                        ...o,
+                        depth: Math.max(
+                          4,
+                          Math.min(24, Number(e.target.value)),
+                        ),
+                      }))
+                    }
+                  />
+                </label>
+                <p className="fb-muted">
+                  {redirectsSave && `Analysis copies will be saved in ${saveDestinationName}. `}You can stop at any time. Evaluations always use White’s
+                  perspective.
+                </p>
+                <button className="primary" onClick={startAnalysis}>
+                  Analyze and save
+                </button>
+              </>
+            )}
+            {dialog === "training" && <TrainingDialog tree={ws.tree} current={ws.current} preferred={ws.preferred} orientation={orientation} boardStyle={boardStyle} />}
+            {dialog === "play" && <PlayDialog tree={ws.tree} current={ws.current} {...practiceOptions} boardStyle={boardStyle} databaseName={saveDestinationName} onSave={async (tree) => {
+              const destination = await writeDestination(active);
+              await db.request("save", { db: destination.id, pgn: serializeGame(tree) });
+              await refresh();
+            }} />}
+            {dialog === "batchHeaders" && <HeaderEditDialog selected={selected.size} filtered={count} total={library?.count || 0} onApply={editSavedHeaders} />}
+            {dialog === "buildBook" && <>
+              <h2>Create an opening book</h2>
+              <p>Use your games to create a standard Polyglot book. Weights count how often each move occurs; this does not add engine advice.</p>
+              <div className="fb-filters">
+                <label>Book name<input value={bookName} onChange={(e) => setBookName(e.target.value)} /></label>
+                <label>Source games<select value={bookScope} onChange={(e) => setBookScope(e.target.value as typeof bookScope)}>
+                  <option value="all">All games in {library?.name}</option><option value="filter">Current filtered results</option>
+                  <option value="selection" disabled={!selected.size}>{selected.size} selected games</option><option value="current">Displayed game, including unsaved analysis</option>
+                </select></label>
+                <label>Moves from each starting position<input type="number" min={1} max={400} value={bookOptions.moves} onChange={(e) => setBookOptions((o) => ({ ...o, moves: Number(e.target.value) }))} /></label>
+                <label>Minimum games per move<input type="number" min={1} value={bookOptions.minGames} onChange={(e) => setBookOptions((o) => ({ ...o, minGames: Number(e.target.value) }))} /></label>
+                <label className="fb-check"><input type="checkbox" checked={bookOptions.variations} onChange={(e) => setBookOptions((o) => ({ ...o, variations: e.target.checked }))} />Include analysis variations</label>
+              </div>
+              <p className="fb-muted">When variations are included, weights describe the supplied analysis, not just moves played in games. A move counts once per game at each position. Source games remain unchanged.</p>
+              <button className="primary" disabled={job || !bookName.trim() || !Number.isInteger(bookOptions.moves) || bookOptions.moves < 1 || bookOptions.moves > 400 || !Number.isInteger(bookOptions.minGames) || bookOptions.minGames < 1} onClick={createOpeningBook}>Build opening book</button>
+            </>}
+            {dialog === "print" && <PrintDialog tree={ws.tree} current={ws.current} orientation={orientation} />}
+            {dialog === "printGames" && printSelection && <PrintCollectionDialog database={db} selection={printSelection} orientation={orientation} />}
+            {dialog === "trash" && library && <TrashDialog database={db} library={library} onChange={refresh} onBusy={setJob} />}
+            {dialog === "duplicates" && library && <DuplicateDialog database={db} library={library} search={search} onChange={refresh} onBusy={setJob} />}
+            {dialog === "about" && (
+              <>
+                <h2>A chess workbench of your own.</h2>
+                <p>
+                  Freebase is a standalone, open-source browser app. Your
+                  databases and analysis are stored on this device. Files are
+                  read locally, with no chess server or account.
+                </p>
+                <p>
+                  Use arrow keys to replay. A variation picker appears at forks;
+                  Right follows the selected branch. Drag pieces to add moves.
+                  Engine continuations are clickable.
+                </p>
+                <p>
+                  Download PGN backups regularly. Browser storage can be cleared
+                  by you or your browser; it does not modify your original files
+                  or sync between devices.
+                </p>
+                <p>
+                  Stockfish, Berserk, Stormphrax and Reckless run locally as WebAssembly. Desktop UCI executables and
+                  HIARCS’s proprietary database format cannot run here.
+                  ChessBase import uses an experimental local converter; review
+                  the import report for skipped games.
+                </p>
+                <p>
+                  <a
+                    href="https://github.com/lichess-org/chessground"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Chessground
+                  </a>{" "}
+                  ·{" "}
+                  <a
+                    href="https://github.com/jhlywa/chess.js"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    chess.js
+                  </a>{" "}
+                  ·{" "}
+                  <a
+                    href="https://github.com/nmrugg/stockfish.js"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Stockfish.js
+                  </a>{" "}
+                  · <a href={import.meta.env.BASE_URL + "licenses/index.html"} target="_blank" rel="noreferrer">Licenses and source notices</a>
+                </p>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

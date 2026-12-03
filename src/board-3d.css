@@ -1,0 +1,52 @@
+/* James Clarke's MIT-licensed Staunton Basic set; see THIRD_PARTY.md. */
+.fb-board-shell.fb-board-3d {
+  /* The back rank rises above its squares. Keep it clear of the player name. */
+  margin-top: 5%;
+  overflow: visible;
+  isolation: isolate;
+  border-color: #a57b4c;
+}
+
+.fb-board-3d .fb-board cg-board {
+  background-image: url("./assets/staunton/Light-Wood.png");
+  /* The playable board occupies y=5..938 of the 1024x958 source. */
+  background-size: 100% calc(100% * 958 / 933);
+  background-position: center 20%;
+  border-radius: 2px;
+}
+
+.fb-board-3d .fb-board piece.white,
+.fb-board-3d .fb-board piece.black {
+  background-image: none;
+}
+
+.fb-board-3d .fb-board piece::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: -5%;
+  width: 110%;
+  height: 160%;
+  background-size: 100% auto;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.fb-board-3d piece.white.pawn::before { background-image: url("./assets/staunton/White-Pawn.png"); }
+.fb-board-3d piece.white.knight::before { background-image: url("./assets/staunton/White-Knight.png"); }
+.fb-board-3d piece.white.bishop::before { background-image: url("./assets/staunton/White-Bishop.png"); }
+.fb-board-3d piece.white.rook::before { background-image: url("./assets/staunton/White-Rook.png"); }
+.fb-board-3d piece.white.queen::before { background-image: url("./assets/staunton/White-Queen.png"); }
+.fb-board-3d piece.white.king::before { background-image: url("./assets/staunton/White-King.png"); }
+.fb-board-3d piece.black.pawn::before { background-image: url("./assets/staunton/Black-Pawn.png"); }
+.fb-board-3d piece.black.knight::before { background-image: url("./assets/staunton/Black-Knight.png"); }
+.fb-board-3d piece.black.bishop::before { background-image: url("./assets/staunton/Black-Bishop.png"); }
+.fb-board-3d piece.black.rook::before { background-image: url("./assets/staunton/Black-Rook.png"); }
+.fb-board-3d piece.black.queen::before { background-image: url("./assets/staunton/Black-Queen.png"); }
+.fb-board-3d piece.black.king::before { background-image: url("./assets/staunton/Black-King.png"); }
+
+/* Rank-based piece layers are 3..10. Keep drawn arrows visible above them. */
+.fb-board-3d .cg-shapes,
+.fb-board-3d .cg-custom-svgs { z-index: 11; }
+.fb-board-3d piece.dragging { z-index: 12 !important; }

@@ -1,0 +1,46 @@
+{
+  "name": "chesswizard-freebase",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5290 --strictPort",
+    "local": "node scripts/local-shortcut.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4290 --strictPort",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "postinstall": "node scripts/copy-engine.mjs",
+    "engines:fetch": "node scripts/copy-engine.mjs",
+    "engines:build-reckless": "node scripts/build-reckless.mjs",
+    "books:build": "python3 scripts/build-millionbase-book.py",
+    "build:converters": "node scripts/build-converters.mjs",
+    "build:chessdb": "node scripts/build-chessdb.mjs",
+    "test:chessdb-native": "node scripts/build-chessdb.mjs --native",
+    "openings:build": "node scripts/build-openings.mjs",
+    "build:scoutfish": "node scripts/build-scoutfish.mjs",
+    "test:scoutfish-native": "node scripts/test-scoutfish-native.mjs"
+  },
+  "dependencies": {
+    "chess.js": "1.4.0",
+    "chessground": "9.2.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "stockfish": "18.0.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "@types/node": "22.15.30",
+    "@types/react": "18.3.3",
+    "@types/react-dom": "18.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "fake-indexeddb": "6.0.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "4.1.12"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

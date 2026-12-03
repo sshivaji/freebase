@@ -1,0 +1,67 @@
+[
+  {
+    "id": "berserk",
+    "upstream": {
+      "repo": "https://github.com/jhonnold/berserk.git",
+      "tag": "14",
+      "commit": "8ae895a6151695be4a50d4fb65b0c131659c513a",
+      "license": "GPL-3.0"
+    },
+    "portCommit": "5b8d6c930168cd645dd34d646055f303fae2b5b1",
+    "files": [
+      {
+        "path": "public/berserk/berserk-emscripten.data",
+        "bytes": 25201924,
+        "sha256": "9b84c340af7e45f6e07f0046235ccb327f4ae0840c8ee2c4b97b99121e5c5084"
+      },
+      {
+        "path": "public/berserk/berserk-emscripten-simd128.js",
+        "bytes": 66411,
+        "sha256": "73741083f43cf23dc39c5a2769eff012276e38e8b8e1f5d73dfcf158f6e03ae8"
+      },
+      {
+        "path": "public/berserk/berserk-emscripten-simd128.wasm",
+        "bytes": 131992,
+        "sha256": "c4e791d4b704a430331a66f4b562a09a9162bfa3788ae787dbf43dcd270a1af0"
+      },
+      {
+        "path": "public/berserk/berserk-emscripten-single-thread-corresponding-source.tar.gz",
+        "bytes": 18472627,
+        "sha256": "fe42589368640366b667181f990614a84fe04616f957875406c380b4c3945a3d"
+      }
+    ]
+  },
+  {
+    "id": "stormphrax",
+    "upstream": {
+      "repo": "https://github.com/Ciekce/Stormphrax.git",
+      "tag": "v8.0.0",
+      "commit": "582965517ed2032d41a6b4cd6c2e66b1b934e2ad",
+      "version": "8.0.0",
+      "license": "GPL-3.0-or-later"
+    },
+    "portCommit": "5b8d6c930168cd645dd34d646055f303fae2b5b1",
+    "files": [
+      {
+        "path": "public/stormphrax/stormphrax-emscripten.js",
+        "bytes": 70611,
+        "sha256": "4c95a359f1c09760611d09ea6a3fa4a451407c699d14ef559940d37365a4bfec"
+      },
+      {
+        "path": "public/stormphrax/stormphrax-emscripten.wasm",
+        "bytes": 697070,
+        "sha256": "0db54ba63defc45c55208545b6507f64bc9d277e47d3c4203e8070d9c7b1b294"
+      },
+      {
+        "path": "public/stormphrax/stormphrax-emscripten.data",
+        "bytes": 55914848,
+        "sha256": "04d651e078b7c7334709dbd772d40a23c0a5480e93e19521a03020c7d633f2cf"
+      },
+      {
+        "path": "public/stormphrax/stormphrax-emscripten-single-thread-corresponding-source.tar.gz",
+        "bytes": 37267795,
+        "sha256": "f6e043ae1f7dcef7f798f71614abb8cca2a272a6a3acb86a9b26fe7bc7d1252a"
+      }
+    ]
+  }
+]

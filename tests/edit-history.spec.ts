@@ -1,0 +1,31 @@
+import { test, expect } from "@playwright/test";
+
+test("expanded undo keeps more than 100 edits and remembers count/memory preferences", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.locator(".fb-db.active")).toContainText("My games");
+  await page.getByRole("button", { name: "Paste PGN", exact: true }).click();
+  await page.getByLabel("PGN text").fill('[White "Long undo"]\n1.e4 e5 *');
+  await page.getByRole("button", { name: "Open as game", exact: true }).click();
+  await page.getByRole("button", { name: /^Save game/ }).click();
+  await expect(page.getByRole("button", { name: /^Save game/ })).toHaveText("Save game");
+  const notation = page.getByLabel("Game notation");
+  await notation.getByRole("button", { name: "1. e4", exact: true }).click();
+  for (let i = 0; i < 125; i++) await page.keyboard.press("Alt+1");
+  await expect(notation.getByRole("button", { name: "1. e4!", exact: true })).toBeVisible();
+  for (let i = 0; i < 125; i++) await page.keyboard.press("Control+z");
+  await expect(notation.getByRole("button", { name: "1. e4", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Save game/ })).toHaveText("Save game");
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+  await page.locator(".fb-annotation-tools summary", { hasText: "Edit moves" }).click();
+  await expect(page.getByLabel("Undo history limit")).toHaveValue("500");
+  await expect(page.getByLabel("Undo memory budget")).toHaveValue("32");
+  await page.getByLabel("Undo history limit").selectOption("1000");
+  await page.getByLabel("Undo memory budget").selectOption("8");
+  await page.reload();
+  await page.locator(".fb-game-table").getByRole("button", { name: "Long undo", exact: true }).click();
+  await page.locator(".fb-annotation-tools summary", { hasText: "Edit moves" }).click();
+  await expect(page.getByLabel("Undo history limit")).toHaveValue("1000");
+  await expect(page.getByLabel("Undo memory budget")).toHaveValue("8");
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+});

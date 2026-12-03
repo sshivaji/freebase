@@ -1,0 +1,77 @@
+[Event "CB13 annotated opening"]
+[Site "Local audit"]
+[Date "2026.10.13"]
+[Round "1"]
+[White "Audit, Alpha"]
+[Black "Audit, Beta"]
+[Result "*"]
+[WhiteElo "2300"]
+[BlackElo "2400"]
+[Annotator "Freechess audit"]
+[AuditTag "Custom header survives"]
+
+1. e4 {Main note} e5 2. Nf3 $1 (2. Bc4 Nc6 (2... Nf6 3. d3 {Nested note}) 3. d3) Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O *
+
+[Event "CB13 transposition A"]
+[Site "Local audit"]
+[Date "2026.10.12"]
+[Round "2"]
+[White "Audit, Alpha"]
+[Black "Audit, Gamma"]
+[Result "*"]
+
+1. d4 d5 2. Nf3 Nf6 3. c4 e6 *
+
+[Event "CB13 transposition B"]
+[Site "Local audit"]
+[Date "2026.10.11"]
+[Round "3"]
+[White "Audit, Delta"]
+[Black "Audit, Alpha"]
+[Result "*"]
+
+1. Nf3 Nf6 2. d4 d5 3. c4 e6 *
+
+[Event "CB13 underpromotion"]
+[Site "Local audit"]
+[Date "2026.10.10"]
+[Round "4"]
+[White "Audit, Promotion"]
+[Black "Audit, Knight"]
+[Result "*"]
+[SetUp "1"]
+[FEN "7k/P7/8/8/8/8/8/7K w - - 0 83"]
+
+83. a8=N Kh7 84. Nb6 *
+
+[Event "CB13 en passant"]
+[Site "Local audit"]
+[Date "2026.10.09"]
+[Round "5"]
+[White "Audit, EnPassant"]
+[Black "Audit, Beta"]
+[Result "*"]
+
+1. e4 a6 2. e5 d5 3. exd6 cxd6 *
+
+[Event "CB13 black promotion"]
+[Site "Local audit"]
+[Date "2026.10.08"]
+[Round "6"]
+[White "Audit, King"]
+[Black "Audit, Promotion"]
+[Result "*"]
+[SetUp "1"]
+[FEN "7k/8/8/8/8/8/p7/7K b - - 0 83"]
+
+83... a1=Q+ 84. Kh2 Qe5+ 85. Kh3 *
+
+[Event "CB13 position in variation"]
+[Site "Local audit"]
+[Date "2026.10.07"]
+[Round "7"]
+[White "Audit, Sideline"]
+[Black "Audit, Beta"]
+[Result "*"]
+
+1. e4 (1. d4 d5 2. c4 e6 3. Nc3 Nf6 {Variation position}) c5 2. Nf3 d6 *

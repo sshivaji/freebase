@@ -1,0 +1,17 @@
+Original synthetic test data, created for the Freechess feature audit on 2026-10-13.
+
+Source: ../chessbase13-audit.pgn, seven original games and study positions.
+Generator: installed ChessBase 13.15.0.0 for Windows.
+Procedure: open the source PGN, select all seven games, copy them into a new
+empty CBH database, then archive the database using the Uncrypted CBV option.
+The CBH companion set contains CBG, CBP, CBT and CBA. Other ChessBase sidecars
+are not accepted by the current Freechess converter and are not bundled here.
+
+These fixtures contain no commercial games, engine code, artwork or personal
+databases. The original chess data is provided under CC0-1.0.
+
+ChessBase reopening the native database displays the first game's nested
+annotations and the seventh game's initial 1.d4 variation. Freechess's baseline
+converter omitted the latter without a warning; the October 13 renderer repair
+preserves both. The CBV contains the same native database, including the other
+generated sidecars. Annotator and other extra native metadata remain unsupported.
