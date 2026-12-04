@@ -2748,6 +2748,7 @@ export function App() {
             {dialog === "about" && (
               <>
                 <h2>A chess workbench of your own.</h2>
+                <p><a href={import.meta.env.BASE_URL + "start/index.html"} target="_blank" rel="noreferrer">Getting started and screenshots</a></p>
                 <p>
                   Freebase is a standalone, open-source browser app. Your
                   databases and analysis are stored on this device. Files are

@@ -4,20 +4,26 @@ Freebase is a GPL-licensed browser chess database and analysis workbench. Open a
 
 This UCI edition starts from the standalone Freebase codebase before the human-model engines were added. It includes later fixes for streamed PGN annotations, repeated WASM database searches, and engine move previews. The source archive for the deployed ChessWizard build is available separately on the [ChessWizard source page](https://chesswizard.org/free/source/).
 
-## Run
+## Run Freebase
 
-Requires Node.js 20.19+ on the 20.x line, or Node.js 22.12+ / newer supported versions, and npm.
+From the checkout, use Node.js **22.12 or newer on an LTS release**. The first installation needs internet access to download the pinned engines.
 
-```sh
-npm ci
-npm run dev
-```
+| Where | Command after `npm ci` |
+| --- | --- |
+| Your default web browser | `npm start` |
+| A dedicated Electron window | `npm run desktop` |
 
-Open **http://127.0.0.1:5290/freebase/**. On Windows, run these commands in WSL and open the URL in your Windows browser. There are no runtime dependencies on another checkout. Test databases are generated examples, not user game collections. Installation downloads the pinned engine assets, so the first `npm ci` needs an internet connection.
+The web app opens at **http://127.0.0.1:5290/freebase/**. The [getting-started page](http://127.0.0.1:5290/freebase/start/index.html) shows both launch options. On a hosted build, visit its `start/index.html` page and choose **Open web app**.
+
+The desktop launcher installs Electron on first use and builds the app into `desktop/dist/`. The app opens the same workspace using a persistent desktop profile. Use PGN export and import to transfer games between desktop and browser profiles. On Windows, run the Electron command from Windows with native Node.js. A local web server can also run from WSL.
+
+![Annotated game and Stockfish analysis in Freebase](public/start/screenshots/analysis.png)
+
+![Opening tree from a Freebase reference database](public/start/screenshots/database-tree.png)
 
 ### Automatic TWIC database
 
-Launching with `npm run dev` (or `npm run preview` after building) automatically downloads the latest weekly [The Week in Chess](https://theweekinchess.com/twic) PGN and indexes it in a separate **TWIC issue-number** reference database. A fresh installation opens that database when it is ready, so no Mega Database is needed to try searching, replay and analysis. Existing databases and open analysis stay in place. This is the latest weekly issue, not the complete historical TWIC collection.
+Launching the local browser version with `npm start`, `npm run dev`, or `npm run preview` after building automatically downloads the latest weekly [The Week in Chess](https://theweekinchess.com/twic) PGN and indexes it in a separate **TWIC issue-number** reference database. A fresh installation opens that database when it is ready, so no Mega Database is needed to try searching, replay and analysis. Existing databases and open analysis stay in place. This is the latest weekly issue, not the complete historical TWIC collection.
 
 The sidebar shows download/import progress, **Pause TWIC**, **Retry TWIC** when needed, and a **Download latest issue on startup** preference. Completed issues are reused without importing duplicates; interrupted imports retain completed batches and can resume. Each new weekly issue gets its own database. Deleting a TWIC database also disables automatic downloads, so it stays deleted until you explicitly request TWIC again. Imported games are available offline in the same browser profile and origin; choose a working database with **Save to** for your own analysis.
 

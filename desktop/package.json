@@ -1,0 +1,17 @@
+{
+  "name": "freebase-desktop",
+  "productName": "Freebase",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

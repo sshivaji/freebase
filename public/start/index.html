@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Open a chess database, explore an opening tree, and analyze games with Freebase.">
+    <title>Get started · Freebase</title>
+    <link rel="stylesheet" href="./start.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="../">Freebase</a>
+      <a href="../licenses/index.html">Licenses and source</a>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <h1>Your chess database and analysis board</h1>
+        <p>Import PGN or ChessBase games, explore the moves your database contains, and analyze positions with Stockfish and other UCI engines. Freebase saves your work on this device.</p>
+        <div class="actions">
+          <a class="button primary" href="../">Open web app</a>
+          <a class="button" href="#desktop">Run on desktop</a>
+        </div>
+      </section>
+
+      <section class="gallery" aria-label="Freebase screenshots">
+        <figure>
+          <a href="./screenshots/analysis.png">
+            <img src="./screenshots/analysis.png" alt="Freebase showing an annotated game with three Stockfish candidate lines beside the board.">
+          </a>
+          <figcaption><strong>Analyze a game.</strong> Compare candidate moves and save a line alongside your own annotations.</figcaption>
+        </figure>
+        <figure>
+          <a href="./screenshots/database-tree.png">
+            <img src="./screenshots/database-tree.png" alt="Freebase database tree showing available moves, game counts, results, and average ratings.">
+          </a>
+          <figcaption><strong>Explore a database.</strong> Choose a reference collection and see which moves were played in the current position.</figcaption>
+        </figure>
+      </section>
+
+      <section class="setup" aria-label="Run from source">
+        <div>
+          <h2>Run locally in a browser</h2>
+          <p>From the Freebase source folder, use Node.js 22.12 or newer on an LTS release. The first install downloads the pinned engines.</p>
+          <pre><code>npm ci
+npm start</code></pre>
+        </div>
+        <div id="desktop">
+          <h2>Run in Electron</h2>
+          <p>Use the same source folder. The desktop command installs Electron on first launch and opens Freebase in its own window.</p>
+          <pre><code>npm ci
+npm run desktop</code></pre>
+          <p>The web and desktop apps keep separate databases. Export and import a PGN file to move games between them.</p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -20,7 +20,9 @@
     "test:chessdb-native": "node scripts/build-chessdb.mjs --native",
     "openings:build": "node scripts/build-openings.mjs",
     "build:scoutfish": "node scripts/build-scoutfish.mjs",
-    "test:scoutfish-native": "node scripts/test-scoutfish-native.mjs"
+    "test:scoutfish-native": "node scripts/test-scoutfish-native.mjs",
+    "start": "npm run dev -- --open",
+    "desktop": "node scripts/start-desktop.mjs"
   },
   "dependencies": {
     "chess.js": "1.4.0",
