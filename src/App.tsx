@@ -2353,6 +2353,14 @@ export function App() {
               <p>This preview address has its own storage. Open the original Freebase address in the browser profile you used to save your databases.</p>
               <a href={existingLibrary.href} target="_blank" rel="noreferrer">Open existing Freebase library</a>
             </div>}
+            <section className="fb-database-source" aria-label="Online accounts">
+              <h2>Online accounts</h2>
+              <p>Create a database from a player’s recent games by username.</p>
+              <div className="fb-actions">
+                {(["lichess", "chesscom"] as const).map(provider => <button key={provider} disabled={job || loading}
+                  onClick={() => openDatabaseImport(provider)}>Import from {gameSources[provider].label}</button>)}
+              </div>
+            </section>
             <section className="fb-database-source" aria-label="The Week in Chess">
               <h2>The Week in Chess</h2>
               <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
