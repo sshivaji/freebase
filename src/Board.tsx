@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Chessground } from "chessground";
 import type { Api } from "chessground/api";
 import { drawings } from "./annotations";
+import { BoardThemeContext } from "./board-theme";
 import type { DrawShape } from "chessground/draw";
 import type { Key } from "chessground/types";
 import "chessground/assets/chessground.base.css";
@@ -30,6 +31,8 @@ export function Board({
   comment?: string;
   onDraw?: (shapes: DrawShape[]) => void;
 }) {
+  const theme = useContext(BoardThemeContext);
+  const activeTheme = boardStyle === "2d" ? theme : undefined;
   const host = useRef<HTMLDivElement>(null),
     api = useRef<Api>(),
     moveRef = useRef(onMove),
@@ -93,7 +96,7 @@ export function Board({
   }, [fen, orientation, lastMove, disabled]);
   useEffect(() => { api.current?.setShapes(drawings(comment)); }, [fen, comment, orientation, disabled]);
   return (
-    <div className={`fb-board-shell${boardStyle === "3d" ? " fb-board-3d" : ""}`}>
+    <div className={`fb-board-shell${boardStyle === "3d" ? " fb-board-3d" : activeTheme?.customPieces ? " fb-custom-pieces" : ""}`} style={activeTheme?.style}>
       <div
         ref={host}
         className="fb-board"

@@ -331,7 +331,7 @@ small {
   height: 100%;
 }
 .fb-board cg-board, .fb-preview-board cg-board {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2'%3E%3Crect width='2' height='2' fill='%23e9ead7'/%3E%3Crect x='1' width='1' height='1' fill='%238ca184'/%3E%3Crect y='1' width='1' height='1' fill='%238ca184'/%3E%3C/svg%3E");
+  background-image: var(--fb-2d-board, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2'%3E%3Crect width='2' height='2' fill='%23e9ead7'/%3E%3Crect x='1' width='1' height='1' fill='%238ca184'/%3E%3Crect y='1' width='1' height='1' fill='%238ca184'/%3E%3C/svg%3E"));
   background-size: 25% 25%;
 }
 .fb-board.cg-wrap, .fb-preview-board.cg-wrap {
@@ -340,7 +340,20 @@ small {
 .fb-board piece, .fb-preview-board piece {
   background-size: 100%;
 }
-.fb-board square.last-move, .fb-preview-board square.last-move { background-color: #d9c74d66; }
+.fb-board square.last-move, .fb-preview-board square.last-move { background-color: var(--fb-2d-last-move, #d9c74d66); }
+/* Imported piece images apply only to flat boards and position previews. */
+.fb-custom-pieces piece.white.pawn { background-image: var(--fb-piece-wP); }
+.fb-custom-pieces piece.white.knight { background-image: var(--fb-piece-wN); }
+.fb-custom-pieces piece.white.bishop { background-image: var(--fb-piece-wB); }
+.fb-custom-pieces piece.white.rook { background-image: var(--fb-piece-wR); }
+.fb-custom-pieces piece.white.queen { background-image: var(--fb-piece-wQ); }
+.fb-custom-pieces piece.white.king { background-image: var(--fb-piece-wK); }
+.fb-custom-pieces piece.black.pawn { background-image: var(--fb-piece-bP); }
+.fb-custom-pieces piece.black.knight { background-image: var(--fb-piece-bN); }
+.fb-custom-pieces piece.black.bishop { background-image: var(--fb-piece-bB); }
+.fb-custom-pieces piece.black.rook { background-image: var(--fb-piece-bR); }
+.fb-custom-pieces piece.black.queen { background-image: var(--fb-piece-bQ); }
+.fb-custom-pieces piece.black.king { background-image: var(--fb-piece-bK); }
 .fb-board square.selected { background-color: #2a716b66; }
 .fb-board square.move-dest {
   background: radial-gradient(#17493d66 19%, transparent 20%);
@@ -1762,3 +1775,16 @@ tr:hover td {
 .fb-study-location { display: flex; align-items: baseline; gap: 7px; margin-bottom: 3px; color: var(--muted); font-size: 12px; }
 .fb-study-location .fb-link { padding: 2px 5px; min-width: 0; text-align: left; font-weight: 650; overflow-wrap: anywhere; }
 .fb-save-chapter label { margin-bottom: 14px; }
+
+.fb-board-appearance-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 18px; align-items: start; margin-bottom: 18px; }
+.fb-board-appearance-fields { display: grid; gap: 12px; }
+.fb-board-color-fields { display: flex; flex-wrap: wrap; gap: 8px 13px; }
+.fb-board-color-fields input { width: 48px; height: 31px; padding: 3px 5px; }
+.fb-board-appearance-fields .fb-actions { justify-content: flex-start; }
+.fb-board-appearance-fields small { overflow-wrap: anywhere; }
+@media (max-width: 570px) {
+  .fb-board-appearance-grid { grid-template-columns: 1fr; }
+  .fb-board-appearance-grid > .fb-board-shell { width: min(210px, 100%); margin: auto; }
+  .fb-player-bottom { flex-wrap: wrap; }
+  .fb-board-controls { flex-wrap: wrap; }
+}

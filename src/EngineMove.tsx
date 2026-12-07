@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Chess } from "chess.js";
 import { Chessground } from "chessground";
 import type { Api } from "chessground/api";
 import type { Key } from "chessground/types";
 import { FigurineMove } from "./FigurineMove";
+import { BoardThemeContext } from "./board-theme";
 
 type PreviewMove = { label: string; fen: string; uci: string };
 
@@ -12,6 +13,7 @@ function PositionPreview({ move, orientation, anchor, id, onEnter, onLeave, onDi
   move: PreviewMove; orientation: "white" | "black"; anchor: HTMLButtonElement;
   id: string; onEnter: () => void; onLeave: () => void; onDismiss: () => void;
 }) {
+  const theme = useContext(BoardThemeContext);
   const popup = useRef<HTMLDivElement>(null), board = useRef<HTMLDivElement>(null), api = useRef<Api>();
   const [location, setLocation] = useState<{ left: number; top: number }>();
   useLayoutEffect(() => {
@@ -59,8 +61,8 @@ function PositionPreview({ move, orientation, anchor, id, onEnter, onLeave, onDi
   }, [anchor, onDismiss]);
   const turnLabel = move.fen.split(" ")[1] === "w" ? "White to move" : "Black to move";
   return createPortal(
-    <div ref={popup} id={id} role="tooltip" className="fb-engine-preview" data-fen={move.fen}
-      style={{ ...location, visibility: location ? "visible" : "hidden" }}
+    <div ref={popup} id={id} role="tooltip" className={`fb-engine-preview${theme?.customPieces ? " fb-custom-pieces" : ""}`} data-fen={move.fen}
+      style={{ ...theme?.style, ...location, visibility: location ? "visible" : "hidden" }}
       onPointerEnter={onEnter} onPointerLeave={onLeave}>
       <div ref={board} className="fb-preview-board" role="img" aria-label={`Position after ${move.label}. ${turnLabel}`} />
       <div className="fb-preview-caption"><span>After <FigurineMove san={move.label} /></span><small>{turnLabel}</small></div>

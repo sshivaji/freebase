@@ -76,6 +76,7 @@ test("3D preference persists and promotion works on a small screen", async ({ pa
   await page.reload();
   await expect(page.getByRole("button", { name: "3D", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator(".fb-toolbar summary", { hasText: /^More$/ }).click();
   await page.getByRole("button", { name: "Set position", exact: true }).click();
   await page.locator("summary", { hasText: "Paste FEN" }).click();
   await page.getByRole("textbox", { name: "FEN", exact: true }).fill("7k/P7/8/8/8/8/8/7K w - - 0 1");
@@ -91,4 +92,55 @@ test("3D preference persists and promotion works on a small screen", async ({ pa
   await page.getByRole("button", { name: "2D", exact: true }).click();
   await expect(page.locator(".fb-navigation")).toContainText("a8=♕");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a 2D theme can be imported, previewed, exported and retained across reloads", async ({ page }) => {
+  await page.goto("./");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 12;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#d42440";
+    ctx.fillRect(2, 2, 8, 8);
+    return canvas.toDataURL("image/png");
+  });
+  const theme = {
+    format: 1, name: "Ochre and blue", light: "#f3ddaa", dark: "#426b83", lastMove: "#ea6b17",
+    pieces: Object.fromEntries(["wP", "wN", "wB", "wR", "wQ", "wK", "bP", "bN", "bB", "bR", "bQ", "bK"].map(key => [key, png])),
+  };
+  const openAppearance = () => page.getByRole("button", { name: "Appearance", exact: true }).click();
+  await openAppearance();
+  const appearance = page.getByRole("dialog", { name: "2D board appearance" });
+  const file = appearance.getByLabel("Board theme file", { exact: true });
+  await file.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from('{"format":1}') });
+  await expect(appearance.getByRole("alert")).toContainText("Choose a Freebase board theme");
+  await file.setInputFiles({ name: "ochre.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(theme)) });
+  await expect(appearance.getByRole("textbox", { name: "Theme name" })).toHaveValue(theme.name);
+  await expect(appearance.locator("cg-board")).toHaveCSS("background-image", /conic-gradient/);
+  await expect(appearance.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/png/);
+
+  const download = page.waitForEvent("download");
+  await appearance.getByRole("button", { name: "Export theme", exact: true }).click();
+  const stream = await (await download).createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(chunk);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(theme);
+
+  await appearance.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
+  const board = page.locator("main .fb-board-column");
+  await expect(board.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/png/);
+  await page.getByRole("button", { name: "3D", exact: true }).click();
+  await expect(board.locator("piece.white.pawn").first()).toHaveCSS("background-image", "none");
+  await page.getByRole("button", { name: "2D", exact: true }).click();
+  await page.reload();
+  await expect(board.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/png/);
+  await openAppearance();
+  await appearance.getByRole("button", { name: "Restore default" }).click();
+  await appearance.getByLabel("Piece image files", { exact: true }).setInputFiles(Object.keys(theme.pieces).map(key => ({
+    name: `${key}.png`, mimeType: "image/png", buffer: Buffer.from(png.split(",")[1], "base64"),
+  })));
+  await expect(appearance.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/png/);
+  await appearance.getByRole("button", { name: "Use built-in pieces", exact: true }).click();
+  await appearance.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
+  await expect(board.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/svg\+xml/);
 });

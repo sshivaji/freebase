@@ -12,6 +12,8 @@ import type { HeaderChange, HeaderEditResult } from "./header-edit";
 import type { DatabaseStats } from "./statistics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "./Board";
+import { BoardAppearance } from "./BoardAppearance";
+import { BoardThemeContext, boardThemeStyle, readBoardTheme, storeBoardTheme } from "./board-theme";
 import { hasDiagram, toggleDiagram, withDrawings } from "./annotations";
 import { AnnotationSymbols } from "./AnnotationSymbols";
 import { replaceAnnotation, type AnnotationKind } from "./nags";
@@ -207,6 +209,8 @@ export function App() {
     try { const n = Number(localStorage.getItem("freebase.replaySeconds")); return [0.5, 1, 2, 3, 5].includes(n) ? n : 2; }
     catch { return 2; }
   });
+  const [boardTheme, setBoardTheme] = useState(readBoardTheme);
+  const theme = useMemo(() => ({ style: boardThemeStyle(boardTheme), customPieces: !!boardTheme.pieces }), [boardTheme]);
   const [boardStyle, setBoardStyle] = useState<"2d" | "3d">(() => {
     try {
       return localStorage.getItem("freebase.boardStyle") === "3d" ? "3d" : "2d";
@@ -269,6 +273,7 @@ export function App() {
       | "chesscom"
       | "newCollection"
       | "saveChapter"
+      | "boardAppearance"
     >(null),
     [text, setText] = useState(""),
     [title, setTitle] = useState("");
@@ -1723,7 +1728,7 @@ export function App() {
       <button disabled={job} onClick={() => void deleteDatabase(item)}>Delete database</button>
     </div>
   </details>;
-  return (
+  const content = (
     <div className="fb-app" onClick={(e) => {
       if (!(e.target instanceof Element)) return;
       const button = e.target.closest("button");
@@ -2003,6 +2008,7 @@ export function App() {
                   >
                     Flip board
                   </button>
+                  <button onClick={() => setDialog("boardAppearance")}>Appearance</button>
                 </div>
               </div>
               <div className="fb-navigation">
@@ -2928,7 +2934,7 @@ export function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog === "saveChapter" ? "Save chapter" : dialog}
+            aria-label={dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog === "saveChapter" ? "Save chapter" : dialog === "boardAppearance" ? "2D board appearance" : dialog}
             className="fb-dialog"
           >
             <button
@@ -2938,6 +2944,13 @@ export function App() {
             >
               ×
             </button>
+            {dialog === "boardAppearance" && <BoardAppearance theme={boardTheme} onApply={next => {
+              setBoardTheme(next);
+              setBoardStyle("2d");
+              setDialog(null);
+              try { storeBoardTheme(next); }
+              catch { setNotice("2D theme applied for this tab. Export it to keep a copy."); }
+            }} />}
             {dialog === "saveChapter" && chapterSave && <form className="fb-save-chapter" onSubmit={async event => {
               event.preventDefault();
               const name = title.trim();
@@ -3278,4 +3291,5 @@ export function App() {
       )}
     </div>
   );
+  return <BoardThemeContext.Provider value={theme}>{content}</BoardThemeContext.Provider>;
 }
