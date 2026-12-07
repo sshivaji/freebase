@@ -78,7 +78,7 @@ export function pvSan(
   const c = new Chess(fen);
   const result: { uci: string; label: string; fen: string }[] = [];
   for (const uci of pv) {
-    const parts = c.fen().split(" ");
+    const moveNumber = c.fen().split(" ")[5];
     try {
       const m = c.move({
         from: uci.slice(0, 2),
@@ -87,7 +87,8 @@ export function pvSan(
       });
       result.push({
         uci,
-        label: `${parts[5]}${parts[1] === "w" ? "." : "…"} ${m.san}`,
+        label: m.color === "w" ? `${moveNumber}. ${m.san}`
+          : result.length === 0 ? `${moveNumber}… ${m.san}` : m.san,
         fen: c.fen(),
       });
     } catch {

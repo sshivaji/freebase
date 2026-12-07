@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { insertEngineLine, insertEngineMove } from './engine-line';
 import { parseGame, mainline, serializeGame } from './model';
-import { parseInfo, type EngineLine } from './engine';
+import { parseInfo, pvSan, type EngineLine } from './engine';
+
+it('numbers White moves and only adds an ellipsis when the engine line begins with Black', () => {
+  const tree = parseGame('1.d4 *');
+  const moves = ['d2d4', 'd7d5', 'c2c4', 'e7e6'];
+  expect(pvSan(tree.nodes[0].fen, moves).map(move => move.label))
+    .toEqual(['1. d4', 'd5', '2. c4', 'e6']);
+  expect(pvSan(tree.nodes[1].fen, moves.slice(1)).map(move => move.label))
+    .toEqual(['1… d5', '2. c4', 'e6']);
+});
 
 const info = (pv: string[], value = 32): EngineLine => ({ depth: 12, multipv: 2, score: {type:'cp',value}, pv, nodes: 1, nps: 1 });
 describe('saving engine variations', () => {
