@@ -1,5 +1,7 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 
 const pgn='[Event "TWIC fixture"]\n[White "Latest White"]\n[Black "Latest Black"]\n[Date "2026.10.12"]\n[Result "1-0"]\n1.e4 e5 2.Nf3 Nc6 1-0\n\n[Event "Another tournament"]\n[White "Second White"]\n[Black "Second Black"]\n[Result "*"]\n1.d4 d5 2.c4 *\n';
 function manifest(issue=1666,text=pgn) {
@@ -51,9 +53,9 @@ test('new issues keep existing databases and the open workspace',async({page,con
   await page.getByRole('button',{name:'Apply',exact:true}).click();
   issue=1667;
   await downloadsPage(page).click();
-  await page.getByRole('button',{name:'Check TWIC',exact:true}).click();
+  await page.getByRole('button',{name:'Check for newer issue',exact:true}).click();
   await expect(page.locator('.fb-twic')).toContainText('TWIC 1667');
-  await expect(page.getByRole('button',{name:'Check TWIC',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Check for newer issue',exact:true})).toBeVisible();
   await expect(savedDatabase(page, 'TWIC 1666')).toBeVisible();
   await page.getByRole('navigation',{name:'Workspace views'}).getByRole('button',{name:'Board',exact:true}).click();
   await expect(page.locator('.fb-navigation')).toContainText('1. e4');
@@ -134,4 +136,57 @@ test('database downloads are reachable from the board alongside unpinned saved l
     await expect(dialog.getByRole('textbox',{name:`${site} username`,exact:true})).toBeVisible();
     await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   }
+});
+
+test('Get databases can download and open the latest TWIC issue on demand', async ({page, context}) => {
+  const downloads = await routes(context);
+  await page.addInitScript(() => localStorage.setItem('freebase.twic.auto', 'false'));
+  await page.goto('./');
+  await downloadsPage(page).click();
+  const twic = page.getByRole('region', {name:'The Week in Chess', exact:true});
+  await expect(twic.getByRole('checkbox', {name:'Download latest issue on startup'})).not.toBeChecked();
+  expect(downloads()).toBe(0);
+  await twic.getByRole('button', {name:'Download latest issue', exact:true}).click();
+  await twic.getByRole('button', {name:'Open TWIC 1666', exact:true}).click();
+  await expect(page.getByRole('heading', {name:'TWIC 1666', exact:true})).toBeVisible();
+  await expect(page.getByRole('row', {name:'Open Latest White – Latest Black', exact:true})).toBeVisible();
+  expect(downloads()).toBe(1);
+});
+
+test('Get databases imports a downloaded PGN ZIP by drop and a PGN.GZ by file picker', async ({page}) => {
+  const zip = new ZipWriter(new Uint8ArrayWriter(), {useWebWorkers: false});
+  await zip.add('twic/archive.pgn', new TextReader(pgn));
+  await zip.add('__MACOSX/._archive.pgn', new TextReader('Mac archive metadata'));
+  const bytes = await zip.close();
+  await page.goto('./');
+  await downloadsPage(page).click();
+  const drop = page.getByRole('button', {name:'Import files', exact:true});
+  await expect(drop).toBeEnabled();
+  const transfer = await page.evaluateHandle(content => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(content)], 'TWIC archive.zip'));
+    return data;
+  }, [...bytes]);
+  await drop.dispatchEvent('drop', {dataTransfer: transfer});
+  await expect(page.getByRole('heading', {name:'TWIC archive', exact:true})).toBeVisible();
+  await expect(page.getByRole('row', {name:'Open Latest White – Latest Black', exact:true})).toBeVisible();
+  await expect(page.locator('.fb-games-head')).toContainText('2 of 2');
+
+  await downloadsPage(page).click();
+  const chooser = page.waitForEvent('filechooser');
+  await drop.click();
+  await (await chooser).setFiles({name:'Masters.pgn.gz', mimeType:'application/gzip', buffer:gzipSync(pgn)});
+  await expect(page.getByRole('heading', {name:'Masters', exact:true})).toBeVisible();
+  await expect(page.locator('.fb-games-head')).toContainText('2 of 2');
+  await expect(savedDatabase(page, 'TWIC archive')).toBeVisible();
+});
+
+test('an unusable archive keeps the user on Get databases with no empty collection', async ({page}) => {
+  await page.goto('./');
+  await downloadsPage(page).click();
+  await expect(page.getByRole('button', {name:'Import files', exact:true})).toBeEnabled();
+  await page.locator('input[aria-label="Database files"]').setInputFiles({name:'Broken.zip', mimeType:'application/zip', buffer:Buffer.from('invalid ZIP')});
+  await expect(page.getByRole('alert')).toContainText('Could not open “Broken.zip”');
+  await expect(page.getByRole('heading', {name:'Get databases', exact:true})).toBeVisible();
+  expect((await libraries(page)).map((library: {name: string}) => library.name)).toEqual(['My games']);
 });

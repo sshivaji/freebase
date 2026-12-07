@@ -85,17 +85,18 @@ export function TwicDownload({ ready, libraries, onReady, onChange, onOpen }: {
   },[ready,enabled]);
   return <section className="fb-twic" aria-label="TWIC games">
     <div className="fb-twic-title">
-      {selected ? <button className="fb-link" onClick={()=>onOpen(selected.id)}>TWIC {selected.twic!.issue}</button>
-        : <a href={TWIC_SOURCE} target="_blank" rel="noreferrer">The Week in Chess ↗</a>}
-      {busy ? <button className="fb-link" onClick={stop}>Pause TWIC</button>
-        : !unavailable && <button className="fb-link" disabled={!ready} onClick={()=>void start()}>{failed ? 'Retry TWIC' : 'Check TWIC'}</button>}
+      {selected && <button className="primary" onClick={()=>onOpen(selected.id)}>Open TWIC {selected.twic!.issue}</button>}
+      {busy ? <button onClick={stop}>Pause TWIC</button>
+        : !unavailable && <button className={selected ? undefined : 'primary'} disabled={!ready} onClick={()=>void start()}>
+          {failed ? 'Retry TWIC' : selected ? 'Check for newer issue' : 'Download latest issue'}
+        </button>}
     </div>
     {message && <p aria-live="polite">{message}</p>}
-    {unavailable && <p>Choose an issue in the archive, then import its extracted PGN.</p>}
+    {unavailable && <p>Download a PGN ZIP or CBV from the archive, then drop it above.</p>}
     {!unavailable && <label><input type="checkbox" checked={enabled} onChange={e=> {
       const value=e.target.checked;try {localStorage.setItem(preference,String(value));} catch {/* Optional preference. */}
       setEnabled(value);
     }}/>Download latest issue on startup</label>}
-    <small><a href={TWIC_SOURCE} target="_blank" rel="noreferrer">TWIC archive</a> · personal use</small>
+    <a href={TWIC_SOURCE} target="_blank" rel="noreferrer">TWIC archive</a> <small>· personal use</small>
   </section>;
 }

@@ -26,6 +26,7 @@
     "build:board": "node scripts/build-board.mjs"
   },
   "dependencies": {
+    "@zip.js/zip.js": "2.25.1",
     "chess.js": "1.4.0",
     "chessground": "9.2.1",
     "react": "18.3.1",

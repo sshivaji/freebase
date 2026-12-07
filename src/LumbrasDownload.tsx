@@ -54,7 +54,7 @@ export function LumbrasDownload({ client, library, onInstalled }: {
 
   return <div className="fb-lumbras-install">
     {busy ? <button onClick={() => pending.current?.()}>Stop Lumbras download</button>
-      : <button onClick={() => void install()}>{failed ? "Retry Lumbras download" : "Install Lumbras reference database"}</button>}
+      : <button className="primary" onClick={() => void install()}>{failed ? "Retry Lumbras download" : "Install Lumbras reference database"}</button>}
     {message && <p role={failed ? "alert" : "status"}>{message}</p>}
   </div>;
 }

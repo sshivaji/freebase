@@ -68,6 +68,7 @@ import { readGameBookmark, saveGameBookmark, bookmarkPosition, restoreBookmarkPo
 import { gameColumns, type GameSort } from "./game-sort";
 import { FigurineMove } from "./FigurineMove";
 import { gameSources, type OnlineProvider } from "./online-import";
+import { databaseFileAccept, prepareDatabaseFiles } from "./database-files";
 
 const db = new DatabaseClient();
 interface Workspace extends EditState {
@@ -121,6 +122,7 @@ export function App() {
   const [view, setView] = useState<WorkspaceView>(() =>
     workspaceViews.find(item => item.id === workspacePreference("view"))?.id || "board");
   const [libraryView, setLibraryView] = useState<LibraryView>("games");
+  const [draggingDatabaseFiles, setDraggingDatabaseFiles] = useState(false);
   const inDatabase = libraryView !== "collections" && libraryView !== "downloads";
   const [gameList, setGameList] = useState(() => workspacePreference("gameList") === "true");
   const [engineVisible, setEngineVisible] = useState(() => workspacePreference("engineVisible") !== "false");
@@ -322,6 +324,7 @@ export function App() {
     } | null>(null),
     [thinking, setThinking] = useState(false);
   const filesRef = useRef<HTMLInputElement>(null),
+    openingFiles = useRef(false),
     studyFilesRef = useRef<HTMLInputElement>(null),
     cancelRef = useRef<(() => void) | null>(null),
     playEngine = useRef<BrowserEngine | null>(null);
@@ -346,8 +349,8 @@ export function App() {
   const referenceDatabase = isReferenceDatabase(library);
   const databases = libraries.filter(item => !item.study);
   const sidebarDatabases = [...databases].sort((a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)));
-  const lumbras = databases.find(item => item.count > 0 && (item.id.startsWith("lumbras-masters-history-") || /lumbra/i.test(item.name)));
-  const installedLumbras = databases.some(item => item.referencePack?.id === "lumbras-masters-history" && item.referencePack.complete);
+  const installedLumbras = databases.find(item => item.referencePack?.id === "lumbras-masters-history" && item.referencePack.complete);
+  const lumbras = installedLumbras ?? databases.find(item => item.count > 0 && !item.referencePack && /lumbra/i.test(item.name));
   const studies = libraries.filter(item => item.study);
   const reportLibrary = databases.find(item => item.id === active) || databases[0];
   const shownStudies = studies.filter(study => repertoireSide === "all" || repertoireSides[study.id] === repertoireSide);
@@ -1332,21 +1335,36 @@ export function App() {
     } catch (error) { handleError(error); }
   }
   async function openFiles(files: File[]) {
-    if (!files.length) return;
-    cancelStartupResume();
-    switchView("library");
+    if (!files.length || loading || job || openingFiles.current) return;
+    openingFiles.current = true;
+    const controller = new AbortController();
+    cancelRef.current = () => controller.abort();
+    setJob(true);
+    setError("");
+    setNotice("");
+    setImportReport(null);
+    setProgress({ message: "Opening files locally…" });
     try {
-      const lead =
-        files.find((f) => /\.(pgn|epd|cbh|cbv|cbz)$/i.test(f.name)) || files[0];
+      const prepared = await prepareDatabaseFiles(files, controller.signal, setProgress);
+      controller.signal.throwIfAborted();
+      cancelRef.current = null;
       const lib: Library = await db.request("create", {
-        name: lead.name.replace(/\.[^.]+$/, ""),
-        readOnly: files.reduce((size, file) => size + file.size, 0) > 5 * 1024 * 1024,
+        name: prepared.name,
+        readOnly: prepared.files.reduce((size, file) => size + file.size, 0) > 5 * 1024 * 1024,
       });
+      cancelStartupResume();
+      switchView("library");
       setLibraries((l) => [...l, lib]);
       changeDb(lib.id);
-      await runImport(files, undefined, lib.id);
+      await runImport(prepared.files, undefined, lib.id);
     } catch (e) {
-      handleError(e);
+      if (controller.signal.aborted) setNotice("File import stopped.");
+      else handleError(e);
+    } finally {
+      openingFiles.current = false;
+      setJob(false);
+      setProgress(null);
+      cancelRef.current = null;
     }
   }
   async function importOnlineGames(provider: OnlineProvider) {
@@ -1781,7 +1799,7 @@ export function App() {
           </div>
         </aside>
         <main className="fb-workspace">
-          <input ref={filesRef} type="file" multiple accept=".pgn,.epd,.cbh,.cbg,.cbp,.cbt,.cba,.cbv,.cbz"
+          <input ref={filesRef} type="file" multiple accept={databaseFileAccept} aria-label="Database files"
             hidden onChange={event => {
               void openFiles([...(event.target.files || [])]);
               event.target.value = "";
@@ -1810,7 +1828,7 @@ export function App() {
                 <summary>More</summary>
                 <div>
                   {collectionSelector}
-                  <button disabled={job || loading} onClick={() => filesRef.current?.click()}>Open database</button>
+                  <button onClick={openDownloads}>Get databases</button>
                   <button disabled={!active || job} onClick={() => editDialog("paste")}>Paste PGN</button>
                   <button disabled={job || loading} onClick={openSamples}>Try sample games</button>
                   <hr />
@@ -1873,10 +1891,10 @@ export function App() {
             </div>}
             {view === "library" && <div className="fb-actions">
               {inDatabase && collectionSelector}
-              {libraryView === "downloads" ? <button onClick={openAllDatabases}>All databases</button> : <button onClick={openDownloads}>Get databases</button>}
+              {libraryView === "downloads" ? <button onClick={openAllDatabases}>All databases</button> : <button className="primary" onClick={openDownloads}>Get databases</button>}
               {libraryView !== "downloads" && <button disabled={job || loading} onClick={() => createCollection(false)}>New database</button>}
-              <button className="primary" disabled={job || loading} onClick={() => filesRef.current?.click()}>Import files</button>
-              <details className="fb-menu fb-workspace-menu">
+              {libraryView !== "downloads" && <button disabled={job || loading} onClick={() => filesRef.current?.click()}>Import files</button>}
+              {libraryView !== "downloads" && <details className="fb-menu fb-workspace-menu">
                 <summary>More</summary>
                 <div>
                   <button disabled={!active || job} onClick={() => editDialog("paste")}>Paste PGN</button>
@@ -1884,7 +1902,7 @@ export function App() {
                     onClick={() => openDatabaseImport(provider)}>Import from {gameSources[provider].label}</button>)}
                   <button disabled={job || loading} onClick={openSamples}>Try sample games</button>
                 </div>
-              </details>
+              </details>}
             </div>}
             {view === "repertoire" && <div className="fb-actions">
               <button className="primary" disabled={job || loading} onClick={() => createCollection(true)}>New study</button>
@@ -2359,16 +2377,34 @@ export function App() {
               <p>This preview address has its own storage. Open the original Freebase address in the browser profile you used to save your databases.</p>
               <a href={existingLibrary.href} target="_blank" rel="noreferrer">Open existing Freebase library</a>
             </div>}
-            <section className="fb-database-source" aria-label="Online accounts">
-              <h2>Online accounts</h2>
-              <p>Create a database from a player’s recent games by username.</p>
-              <div className="fb-actions">
-                {(["lichess", "chesscom"] as const).map(provider => <button key={provider} disabled={job || loading}
-                  onClick={() => openDatabaseImport(provider)}>Import from {gameSources[provider].label}</button>)}
-              </div>
+            <section className="fb-database-source fb-database-file-source" aria-labelledby="fb-database-file-title">
+              <h2 id="fb-database-file-title">From your device</h2>
+              <button type="button" className="fb-database-drop" aria-label="Import files" disabled={job || loading}
+                data-dragging={draggingDatabaseFiles}
+                onClick={() => filesRef.current?.click()}
+                onDragOver={event => {
+                  if (!event.dataTransfer.types.includes("Files")) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "copy";
+                  setDraggingDatabaseFiles(true);
+                }}
+                onDragLeave={event => {
+                  if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+                    setDraggingDatabaseFiles(false);
+                }}
+                onDrop={event => {
+                  event.preventDefault();
+                  setDraggingDatabaseFiles(false);
+                  void openFiles([...event.dataTransfer.files]);
+                }}>
+                <strong>Import files</strong><span>or drop them here</span>
+              </button>
+              <p>PGN, EPD, ChessBase CBV or CBH, ZIP, and PGN.GZ. Freebase creates a database in this browser.</p>
+              <details><summary>Importing ChessBase CBH files?</summary><p>Select the CBH and its matching CBG, CBP and CBT files together.</p></details>
             </section>
             <section className="fb-database-source" aria-label="The Week in Chess">
               <h2>The Week in Chess</h2>
+              <p>Weekly collections of recent tournament games.</p>
               <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
                 onOpen={id => openCollection(id, "library")} onReady={async (twic) => {
                   const current: Library[] = await db.request("libraries");
@@ -2383,11 +2419,21 @@ export function App() {
             </section>
             <section className="fb-database-source" aria-label="Lumbra’s Gigabase">
               <h2>Lumbra’s Gigabase</h2>
-              {lumbras && <p><button onClick={() => openCollection(lumbras.id, "library")}>Open {lumbras.name}</button></p>}
-              {sharedLibrary && !installedLumbras && <LumbrasDownload client={db} library={sharedLibrary} onInstalled={() => void refresh().catch(handleError)} />}
-              {existingLibrary && <p><a href={existingLibrary.href} target="_blank" rel="noreferrer">Open Lumbras installer</a> in the original Freebase app{sharedLibrary ? " to manage reference updates." : ". Choose Download reference database under Lumbras."}</p>}
-              <p>For a different collection, download a PGN archive from Lumbra, extract it, then use <strong>Import files</strong>.</p>
+              {sharedLibrary && <p>Install a curated collection of masters and historical games.</p>}
+              {lumbras && <div className="fb-actions"><button className={installedLumbras ? "primary" : undefined}
+                onClick={() => openCollection(lumbras.id, "library")}>Open {lumbras.name}</button></div>}
+              {sharedLibrary && !installedLumbras && <LumbrasDownload client={db} library={sharedLibrary}
+                onInstalled={() => void refresh().catch(handleError)} />}
+              <p>For other collections, download a PGN archive from Lumbra. Extract the .7z archive, then drop the PGN above.</p>
               <a href={LUMBRAS_PGN} target="_blank" rel="noreferrer">Lumbra’s PGN downloads</a>
+            </section>
+            <section className="fb-database-source" aria-label="Online accounts">
+              <h2>Online accounts</h2>
+              <p>Create a database from a player’s recent games by username.</p>
+              <div className="fb-actions">
+                {(["lichess", "chesscom"] as const).map(provider => <button key={provider} disabled={job || loading}
+                  onClick={() => openDatabaseImport(provider)}>Import from {gameSources[provider].label}</button>)}
+              </div>
             </section>
           </div>
           {view === "library" && inDatabase && <nav className="fb-library-tabs" aria-label="Library views">

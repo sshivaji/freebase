@@ -1765,7 +1765,20 @@ tr:hover td {
 .fb-database-source, .fb-existing-library { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--paper); }
 .fb-database-source h2 { margin: 0 0 10px; font-size: 16px; }
 .fb-database-source p, .fb-existing-library p { margin: 8px 0; font-size: 13px; }
-.fb-database-source .fb-twic { padding: 0; border: 0; margin: 0; }
+.fb-database-source .fb-twic { padding: 0; border: 0; margin: 10px 0 0; }
+.fb-database-source .fb-twic-title { justify-content: flex-start; flex-wrap: wrap; }
+.fb-database-source .fb-twic-title:not(:empty) { margin-bottom: 10px; }
+.fb-database-source .fb-actions { justify-content: flex-start; flex-wrap: wrap; }
+.fb-lumbras-install { margin-top: 10px; }
+.fb-database-file-source { grid-column: 1 / -1; }
+.fb-database-drop {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 6px; width: 100%; min-height: 68px; padding: 14px;
+  border: 1px dashed var(--accent); background: #f1f5ee; color: var(--accent);
+}
+.fb-database-drop:not(:disabled):hover, .fb-database-drop[data-dragging="true"] { background: #e8f0e5; }
+.fb-database-drop span, .fb-database-file-source details { color: var(--muted); font-size: 13px; }
+.fb-database-file-source summary { cursor: pointer; }
 .fb-existing-library { grid-column: 1 / -1; }
 .fb-repertoire-chapters { margin-top: 19px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); }
 .fb-repertoire-chapters .fb-section-head { flex-wrap: wrap; border-bottom: 1px solid var(--border); }

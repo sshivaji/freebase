@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 
 test('EPD positions import as searchable studies, replay and export the displayed position', async ({ page }) => {
   await page.goto('./');
-  await expect(page.getByRole('button', { name: '＋ Open database', exact: true })).toBeEnabled();
+  await page.locator('#fb-sidebar').getByRole('button', { name: 'Get databases', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Import files', exact: true })).toBeEnabled();
   const text = [
     '4k3/8/8/8/8/8/8/4K3 b - - hmvc 7; fmvn 23; id "King route"; pv Kf7 Kf2; ce 125;',
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - id "Central choice"; bm d4 e4; c0 "Two candidates";',
@@ -29,6 +30,7 @@ test('EPD positions import as searchable studies, replay and export the displaye
   expect(exported).toContain('fmvn 24; hmvc 8;');
   expect(exported).toContain('pv Kf2;');
   await page.reload();
+  await page.locator('#fb-sidebar').getByRole('button', { name: /^positions\b/ }).click();
   await page.getByLabel('Search games', { exact: true }).fill('Central choice');
   await expect(page.locator('.fb-games-head')).toContainText('1 of 2');
   await page.getByRole('row', { name: 'Open ? – ?', exact: true }).click();
@@ -39,7 +41,8 @@ test('EPD positions import as searchable studies, replay and export the displaye
 
 test('a mixed selection keeps CBV, PGN and EPD records and reports ambiguous ChessBase archives', async ({ page }) => {
   await page.goto('./');
-  await expect(page.getByRole('button', { name: '＋ Open database', exact: true })).toBeEnabled();
+  await page.locator('#fb-sidebar').getByRole('button', { name: 'Get databases', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Import files', exact: true })).toBeEnabled();
   const cbv = { name: 'fixture.cbv', mimeType: 'application/octet-stream', buffer: await fs.readFile('tests/fixtures/fixture.cbv') };
   const epd = { name: 'position.epd', mimeType: 'text/plain', buffer: Buffer.from('4k3/8/8/8/8/8/8/4K3 w - - id "Mixed position"; bm Kf2;') };
   const pgn = { name: 'extra.pgn', mimeType: 'application/x-chess-pgn', buffer: Buffer.from('[White "Extra game"]\n1.d4 d5 *') };

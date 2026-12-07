@@ -5,6 +5,7 @@
 | React / React DOM | https://github.com/facebook/react | MIT; pinned by package-lock.json |
 | Electron | https://github.com/electron/electron | MIT; optional desktop launcher. The platform runtime includes its Chromium license notices. Version pinned in `desktop/package-lock.json`. |
 | chess.js | https://github.com/jhlywa/chess.js | BSD-2-Clause; legal move generation and validation |
+| zip.js | https://github.com/gildas-lormeau/zip.js | BSD-3-Clause; browser-side ZIP database import, license in `public/licenses/zip.js.txt` |
 | Chessground | https://github.com/lichess-org/chessground | GPL-3.0-or-later; board and included piece assets, keep upstream notices |
 | Lichess and Chess.com provider icons | https://github.com/simple-icons/simple-icons/tree/4d29a35c954699b389a834aacc97dd6e7e74143c | Simple Icons, CC0-1.0; local SVGs and provenance in `src/assets/providers`, license in `public/licenses/simple-icons.txt`; marks identify import providers, with no affiliation implied |
 | Staunton Basic pieces and Light-Wood board | https://github.com/clarkerubber/Staunton-Pieces/tree/cef2c79445380c5bffec461a80c7c91caf89b3b2 | MIT, James Clarke (clarkerubber); original scaled PNGs in src/assets/staunton, license in public/licenses/staunton.txt |
