@@ -286,6 +286,8 @@ export function App() {
   const [chapterDraft, setChapterDraft] = useState<{name: string; study: string}>();
   const [coachAvailable, setCoachAvailable] = useState(false);
   const [coachCanExplain, setCoachCanExplain] = useState(false);
+  const [coachCanUsePro, setCoachCanUsePro] = useState(false);
+  const [coachMode, setCoachMode] = useState(() => workspacePreference("coachMode") === "pro" ? "pro" : "basic");
   const [coachExplanation, setCoachExplanation] = useState<CoachExplanation>();
   const [buildStatus, setBuildStatus] = useState("");
   const buildRequest = useRef<{id: string; library: Library; snapshot: Workspace}>();
@@ -429,7 +431,11 @@ export function App() {
     const ready = (event: Event) => {
       setCoachAvailable(true);
       if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
-      try { if (JSON.parse(event.detail)?.explain === true) setCoachCanExplain(true); }
+      try {
+        const capabilities = JSON.parse(event.detail);
+        if (capabilities?.explain === true) setCoachCanExplain(true);
+        if (capabilities?.pro === true) setCoachCanUsePro(true);
+      }
       catch { /* Older extensions expose the repertoire builder. */ }
     };
     const progress = async (event: Event) => {
@@ -474,14 +480,15 @@ export function App() {
       try { result = JSON.parse(event.detail); } catch { return; }
       if (result?.id !== run.id) return;
       setBuildStatus(typeof result.status === "string" ? result.status.slice(0, 240) : "");
-      if (!result.done) return;
-      explainRequest.current = undefined;
-      setJob(false);
+      if (result.done) {
+        explainRequest.current = undefined;
+        setJob(false);
+      }
       const answer = result.explanation;
       if (!answer || typeof answer.evaluation !== "string" || typeof answer.line !== "string" || typeof answer.summary !== "string" || !Array.isArray(answer.lessons)) return;
       setCoachExplanation({fen: run.fen, evaluation: answer.evaluation, line: answer.line, summary: answer.summary,
         lessons: answer.lessons.filter((lesson: unknown) => lesson && typeof lesson === "object" &&
-          "title" in lesson && typeof lesson.title === "string" && "text" in lesson && typeof lesson.text === "string").slice(0, 4)});
+          "title" in lesson && typeof lesson.title === "string" && "text" in lesson && typeof lesson.text === "string").slice(0, 8)});
     };
     document.addEventListener("freechess:mcp-read-position", read);
     document.addEventListener("freechess:repertoire-ready", ready);
@@ -506,7 +513,8 @@ export function App() {
     setError("");
     setJob(true);
     setBuildStatus(`Starting a build ${buildPositionLabel(snapshot.tree, snapshot.current)}…`);
-    bridgeEvent("freechess:repertoire-start", {id, side, position: boardContext(snapshot.tree, snapshot.current, library.study ? library.name : undefined)});
+    bridgeEvent("freechess:repertoire-start", {id, side, mode: coachCanUsePro ? coachMode : "basic",
+      position: boardContext(snapshot.tree, snapshot.current, library.study ? library.name : undefined)});
   }
 
   function explainPosition() {
@@ -521,7 +529,7 @@ export function App() {
     setError("");
     setJob(true);
     setBuildStatus("Starting Z3…");
-    bridgeEvent("freechess:explain-start", {id, position});
+    bridgeEvent("freechess:explain-start", {id, mode: coachCanUsePro ? coachMode : "basic", position});
   }
 
   async function addChapter() {
@@ -2192,6 +2200,11 @@ export function App() {
                   {coachAvailable ? <>
                     {buildRequest.current || explainRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: (buildRequest.current ?? explainRequest.current)?.id})}>{buildRequest.current ? "Stop build" : "Stop explanation"}</button>
                       : <>
+                        {coachCanUsePro && <label className="fb-coach-mode">Coach <select aria-label="Position coach engine" value={coachMode}
+                          disabled={job || saving} onChange={event => {
+                            setCoachMode(event.target.value);
+                            saveWorkspacePreference("coachMode", event.target.value);
+                          }}><option value="basic">Basic · WASM</option><option value="pro">Pro · Server</option></select></label>}
                         {coachCanExplain && <button disabled={job || saving || boardPosition.isGameOver()} onClick={explainPosition}>Explain position</button>}
                         <details className="fb-menu">
                           <summary>Build repertoire</summary>
@@ -2202,6 +2215,7 @@ export function App() {
                         </details>
                         <button disabled={job} onClick={() => void navigator.clipboard.writeText(boardPosition.fen())
                           .then(() => setNotice("Position copied as FEN.")).catch(handleError)}>Copy FEN</button>
+                        {coachCanUsePro && coachMode === "pro" && <button onClick={() => bridgeEvent("freechess:pro-options")}>Extension options</button>}
                       </>}
                   </> : <span className="fb-muted">Use Freechess Position Coach to build a repertoire here.</span>}
                   <span id="freechess-board-extension"/>
