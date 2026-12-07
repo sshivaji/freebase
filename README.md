@@ -1,5 +1,7 @@
 # Freebase
 
+Try the free hosted version of Freebase. Chess engines run on your device, and imported games stay in your browser. **[Open Freebase at chesswizard.org/free](https://chesswizard.org/free/)**
+
 Freebase is a GPL-licensed browser chess database and analysis workbench. Open and edit games, search a local collection, explore opening statistics, build Polyglot books, and analyze positions with Stockfish 18 Lite, Stockfish 18, Berserk, Stormphrax, or Reckless. The engines use UCI in browser workers. The app runs on static hosting and stores your imported games in your browser.
 
 This UCI edition starts from the standalone Freebase codebase before the human-model engines were added. It includes later fixes for streamed PGN annotations, repeated WASM database searches, and engine move previews. The source archive for the deployed ChessWizard build is available separately on the [ChessWizard source page](https://chesswizard.org/free/source/).
