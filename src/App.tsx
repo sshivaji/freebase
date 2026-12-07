@@ -286,8 +286,6 @@ export function App() {
   const [chapterDraft, setChapterDraft] = useState<{name: string; study: string}>();
   const [coachAvailable, setCoachAvailable] = useState(false);
   const [coachCanExplain, setCoachCanExplain] = useState(false);
-  const [coachCanUsePro, setCoachCanUsePro] = useState(false);
-  const [coachMode, setCoachMode] = useState(() => workspacePreference("coachMode") === "pro" ? "pro" : "basic");
   const [coachExplanation, setCoachExplanation] = useState<CoachExplanation>();
   const [buildStatus, setBuildStatus] = useState("");
   const buildRequest = useRef<{id: string; library: Library; snapshot: Workspace}>();
@@ -434,7 +432,6 @@ export function App() {
       try {
         const capabilities = JSON.parse(event.detail);
         if (capabilities?.explain === true) setCoachCanExplain(true);
-        if (capabilities?.pro === true) setCoachCanUsePro(true);
       }
       catch { /* Older extensions expose the repertoire builder. */ }
     };
@@ -513,7 +510,7 @@ export function App() {
     setError("");
     setJob(true);
     setBuildStatus(`Starting a build ${buildPositionLabel(snapshot.tree, snapshot.current)}…`);
-    bridgeEvent("freechess:repertoire-start", {id, side, mode: coachCanUsePro ? coachMode : "basic",
+    bridgeEvent("freechess:repertoire-start", {id, side,
       position: boardContext(snapshot.tree, snapshot.current, library.study ? library.name : undefined)});
   }
 
@@ -528,8 +525,8 @@ export function App() {
     setPlay(null);
     setError("");
     setJob(true);
-    setBuildStatus("Starting Z3…");
-    bridgeEvent("freechess:explain-start", {id, mode: coachCanUsePro ? coachMode : "basic", position});
+    setBuildStatus("Starting analysis…");
+    bridgeEvent("freechess:explain-start", {id, position});
   }
 
   async function addChapter() {
@@ -2195,34 +2192,26 @@ export function App() {
                 <button type="submit" disabled={job || saving}>Add chapter</button>
                 <button type="button" onClick={() => setChapterDraft(undefined)}>Cancel</button>
               </form>}
-              {chesswizard && (coachAvailable || library?.study) && <section className="fb-chapter-form fb-coach" aria-label="Position coach">
+              {chesswizard && coachAvailable && <section className="fb-chapter-form fb-coach" aria-label="Position coach">
                 <div className="fb-actions">
-                  {coachAvailable ? <>
-                    {buildRequest.current || explainRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: (buildRequest.current ?? explainRequest.current)?.id})}>{buildRequest.current ? "Stop build" : "Stop explanation"}</button>
-                      : <>
-                        {coachCanUsePro && <label className="fb-coach-mode">Coach <select aria-label="Position coach engine" value={coachMode}
-                          disabled={job || saving} onChange={event => {
-                            setCoachMode(event.target.value);
-                            saveWorkspacePreference("coachMode", event.target.value);
-                          }}><option value="basic">Basic · WASM</option><option value="pro">Pro · Server</option></select></label>}
-                        {coachCanExplain && <button disabled={job || saving || boardPosition.isGameOver()} onClick={explainPosition}>Explain position</button>}
-                        <details className="fb-menu">
-                          <summary>Build repertoire</summary>
-                          <div>
-                            <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("w")}>Build for White</button>
-                            <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("b")}>Build for Black</button>
-                          </div>
-                        </details>
-                        <button disabled={job} onClick={() => void navigator.clipboard.writeText(boardPosition.fen())
-                          .then(() => setNotice("Position copied as FEN.")).catch(handleError)}>Copy FEN</button>
-                        {coachCanUsePro && coachMode === "pro" && <button onClick={() => bridgeEvent("freechess:pro-options")}>Extension options</button>}
-                      </>}
-                  </> : <span className="fb-muted">Use Freechess Position Coach to build a repertoire here.</span>}
+                  {buildRequest.current || explainRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: (buildRequest.current ?? explainRequest.current)?.id})}>{buildRequest.current ? "Stop build" : "Stop explanation"}</button>
+                    : <>
+                      {coachCanExplain && <button disabled={job || saving || boardPosition.isGameOver()} onClick={explainPosition}>Explain position</button>}
+                      <details className="fb-menu">
+                        <summary>Build repertoire</summary>
+                        <div>
+                          <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("w")}>Build for White</button>
+                          <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("b")}>Build for Black</button>
+                        </div>
+                      </details>
+                      <button disabled={job} onClick={() => void navigator.clipboard.writeText(boardPosition.fen())
+                        .then(() => setNotice("Position copied as FEN.")).catch(handleError)}>Copy FEN</button>
+                    </>}
                   <span id="freechess-board-extension"/>
                 </div>
                 {buildStatus && <p className="fb-coach-status" role="status">{buildStatus}</p>}
-                {coachExplanation?.fen === boardPosition.fen() && <div className="fb-coach-explanation" aria-label="Z3 explanation">
-                  <strong>Z3 · {coachExplanation.evaluation}</strong>
+                {coachExplanation?.fen === boardPosition.fen() && <div className="fb-coach-explanation" aria-label="Position explanation">
+                  <strong>{coachExplanation.evaluation}</strong>
                   {coachExplanation.line && <p className="fb-coach-line">{coachExplanation.line}</p>}
                   {coachExplanation.lessons.map(({title, text}, index) => <p key={index}><strong>{title}</strong><br/>{text}</p>)}
                   {coachExplanation.summary && <p>{coachExplanation.summary}</p>}

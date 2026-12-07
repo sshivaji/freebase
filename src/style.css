@@ -1599,7 +1599,6 @@ tr:hover td {
 .fb-chapter-form .fb-actions + .fb-actions { margin-top: 8px; }
 .fb-chapter-form p { margin: 0; }
 .fb-coach > .fb-actions, #freechess-board-extension { display: flex; flex-wrap: wrap; gap: 8px; }
-.fb-coach .fb-coach-mode { flex-direction: row; align-items: center; }
 #freechess-board-extension:empty { display: none; }
 .fb-coach .fb-coach-status, .fb-coach-explanation { margin-top: 9px; }
 .fb-coach-explanation p { margin-top: 7px; }

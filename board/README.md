@@ -1,6 +1,6 @@
 # Chesswizard Analysis Board
 
-The board runs locally in the browser. Open a single-game PGN, paste a FEN, or play any legal move to add a variation. Select **Save for offline use** once to cache the board and Stockfish Lite. The Freechess Position Coach extension can open practice or a repertoire build from the selected position and optionally share that position with an MCP connector.
+The board runs locally in the browser. Open a single-game PGN, paste a FEN, or play any legal move to add a variation. Select **Save for offline use** once to cache the board and Stockfish Lite.
 
 ## Build
 
