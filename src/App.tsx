@@ -89,6 +89,7 @@ type WorkspaceView = "board" | "library" | "repertoire" | "preparation";
 type LibraryView = "games" | "players" | "events" | "openings" | "table" | "collections" | "downloads";
 type InspectorPanel = "notation" | "tree" | "book";
 type RepertoireSide = "white" | "black";
+type CoachExplanation = {fen: string; evaluation: string; line: string; lessons: {title: string; text: string}[]; summary: string};
 
 const workspaceViews = [
   { id: "board", label: "Board", icon: "◫" },
@@ -284,8 +285,11 @@ export function App() {
   const [chapterSave, setChapterSave] = useState<{ study: Library; copy: boolean }>();
   const [chapterDraft, setChapterDraft] = useState<{name: string; study: string}>();
   const [coachAvailable, setCoachAvailable] = useState(false);
+  const [coachCanExplain, setCoachCanExplain] = useState(false);
+  const [coachExplanation, setCoachExplanation] = useState<CoachExplanation>();
   const [buildStatus, setBuildStatus] = useState("");
-  const buildRequest = useRef<{id: string; study: Library; snapshot: Workspace}>();
+  const buildRequest = useRef<{id: string; library: Library; snapshot: Workspace}>();
+  const explainRequest = useRef<{id: string; fen: string}>();
   const chesswizard = location.origin === "https://chesswizard.org" &&
     ["/free/", "/free/index.html"].includes(location.pathname);
   const [headerDraft, setHeaderDraft] = useState<Record<string, string>>({});
@@ -422,7 +426,12 @@ export function App() {
       const shown = wsRef.current, source = libraries.find(item => item.id === activeRef.current);
       bridgeEvent("freechess:mcp-position", boardContext(shown.tree, shown.current, source?.study ? source.name : undefined));
     };
-    const ready = () => setCoachAvailable(true);
+    const ready = (event: Event) => {
+      setCoachAvailable(true);
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
+      try { if (JSON.parse(event.detail)?.explain === true) setCoachCanExplain(true); }
+      catch { /* Older extensions expose the repertoire builder. */ }
+    };
     const progress = async (event: Event) => {
       if (!(event instanceof CustomEvent) || typeof event.detail !== "string" || event.detail.length > 600_000) return;
       const run = buildRequest.current;
@@ -432,24 +441,24 @@ export function App() {
         if (result.id !== run.id) return;
         setBuildStatus(String(result.status).slice(0, 240));
         if (!result.done) return;
-        buildRequest.current = undefined;
         if (typeof result.pgn === "string" && result.pgn) {
-          const {study, snapshot} = run;
+          const {library, snapshot} = run;
           const branch = parseGame(result.pgn);
           if (chessAt(branch, 0).fen() !== chessAt(snapshot.tree, snapshot.current).fen())
             throw new Error("The returned analysis starts from a different position.");
           const tree = mergeAnalyses(snapshot, [branch]).tree;
-          const saved = await db.request<GameRecord>("save", {db: study.id, pgn: serializeGame(tree),
-            id: snapshot.record?.id, revision: snapshot.record?.revision});
+          const saved = library.study ? await db.request<GameRecord>("save", {db: library.id, pgn: serializeGame(tree),
+            id: snapshot.record?.id, revision: snapshot.record?.revision}) : undefined;
           setWorkspaces(all => {
-            const before = all[study.id];
-            if (before?.tree !== snapshot.tree || before.record?.id !== snapshot.record?.id) return all;
-            const after = {...before, tree, record: saved, cleanTree: tree, dirty: false};
-            return {...all, [study.id]: rememberEdit(before, after, editHistoryRef.current)};
+            const before = all[library.id] ?? snapshot;
+            if (before.tree !== snapshot.tree || before.record?.id !== snapshot.record?.id) return all;
+            const after = saved ? {...before, tree, record: saved, cleanTree: tree, dirty: false} : {...before, tree, dirty: true};
+            return {...all, [library.id]: rememberEdit(before, after, editHistoryRef.current)};
           });
-          await refresh();
-          setBuildStatus("Saved annotated repertoire lines in this chapter. " + String(result.status).slice(0, 160));
+          if (saved) await refresh();
+          setBuildStatus((saved ? "Saved annotated lines in this chapter. " : "Added annotated lines to the board. Save game or add to a study to keep them. ") + String(result.status).slice(0, 160));
         }
+        buildRequest.current = undefined;
         setJob(false);
       } catch (cause) {
         buildRequest.current = undefined;
@@ -458,28 +467,61 @@ export function App() {
         setJob(false);
       }
     };
+    const explained = (event: Event) => {
+      const run = explainRequest.current;
+      if (!run || !(event instanceof CustomEvent) || typeof event.detail !== "string" || event.detail.length > 30_000) return;
+      let result;
+      try { result = JSON.parse(event.detail); } catch { return; }
+      if (result?.id !== run.id) return;
+      setBuildStatus(typeof result.status === "string" ? result.status.slice(0, 240) : "");
+      if (!result.done) return;
+      explainRequest.current = undefined;
+      setJob(false);
+      const answer = result.explanation;
+      if (!answer || typeof answer.evaluation !== "string" || typeof answer.line !== "string" || typeof answer.summary !== "string" || !Array.isArray(answer.lessons)) return;
+      setCoachExplanation({fen: run.fen, evaluation: answer.evaluation, line: answer.line, summary: answer.summary,
+        lessons: answer.lessons.filter((lesson: unknown) => lesson && typeof lesson === "object" &&
+          "title" in lesson && typeof lesson.title === "string" && "text" in lesson && typeof lesson.text === "string").slice(0, 4)});
+    };
     document.addEventListener("freechess:mcp-read-position", read);
     document.addEventListener("freechess:repertoire-ready", ready);
     document.addEventListener("freechess:repertoire-result", progress);
+    document.addEventListener("freechess:explain-result", explained);
     bridgeEvent("freechess:repertoire-probe");
     return () => {
       document.removeEventListener("freechess:mcp-read-position", read);
       document.removeEventListener("freechess:repertoire-ready", ready);
       document.removeEventListener("freechess:repertoire-result", progress);
+      document.removeEventListener("freechess:explain-result", explained);
     };
   }, [chesswizard, libraries]);
 
   function buildRepertoire(side: "w" | "b") {
-    if (!library?.study || !coachAvailable || job || saving || boardPosition.isGameOver()) return;
+    if (!library || !coachAvailable || job || saving || boardPosition.isGameOver()) return;
     const snapshot = wsRef.current;
     const id = crypto.randomUUID();
-    buildRequest.current = {id, study: library, snapshot};
+    buildRequest.current = {id, library, snapshot};
     setAutoplay(false);
     setPlay(null);
     setError("");
     setJob(true);
     setBuildStatus(`Starting a build ${buildPositionLabel(snapshot.tree, snapshot.current)}…`);
-    bridgeEvent("freechess:repertoire-start", {id, side, position: boardContext(snapshot.tree, snapshot.current, library.name)});
+    bridgeEvent("freechess:repertoire-start", {id, side, position: boardContext(snapshot.tree, snapshot.current, library.study ? library.name : undefined)});
+  }
+
+  function explainPosition() {
+    if (!coachCanExplain || job || saving || boardPosition.isGameOver()) return;
+    const snapshot = wsRef.current;
+    const id = crypto.randomUUID();
+    const position = boardContext(snapshot.tree, snapshot.current);
+    explainRequest.current = {id, fen: position.fen};
+    setCoachExplanation(undefined);
+    setAutoplay(false);
+    setPlay(null);
+    setError("");
+    setJob(true);
+    setBuildStatus("Starting Z3…");
+    bridgeEvent("freechess:explain-start", {id, position});
   }
 
   async function addChapter() {
@@ -2145,11 +2187,12 @@ export function App() {
                 <button type="submit" disabled={job || saving}>Add chapter</button>
                 <button type="button" onClick={() => setChapterDraft(undefined)}>Cancel</button>
               </form>}
-              {library?.study && chesswizard && <section className="fb-chapter-form" aria-label="Repertoire builder">
+              {chesswizard && (coachAvailable || library?.study) && <section className="fb-chapter-form fb-coach" aria-label="Position coach">
                 <div className="fb-actions">
                   {coachAvailable ? <>
-                    {buildRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: buildRequest.current?.id})}>Stop build</button>
+                    {buildRequest.current || explainRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: (buildRequest.current ?? explainRequest.current)?.id})}>{buildRequest.current ? "Stop build" : "Stop explanation"}</button>
                       : <>
+                        {coachCanExplain && <button disabled={job || saving || boardPosition.isGameOver()} onClick={explainPosition}>Explain position</button>}
                         <details className="fb-menu">
                           <summary>Build repertoire</summary>
                           <div>
@@ -2157,11 +2200,19 @@ export function App() {
                             <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("b")}>Build for Black</button>
                           </div>
                         </details>
+                        <button disabled={job} onClick={() => void navigator.clipboard.writeText(boardPosition.fen())
+                          .then(() => setNotice("Position copied as FEN.")).catch(handleError)}>Copy FEN</button>
                       </>}
                   </> : <span className="fb-muted">Use Freechess Position Coach to build a repertoire here.</span>}
                   <span id="freechess-board-extension"/>
-                  {buildStatus && <p role="status">{buildStatus}</p>}
                 </div>
+                {buildStatus && <p className="fb-coach-status" role="status">{buildStatus}</p>}
+                {coachExplanation?.fen === boardPosition.fen() && <div className="fb-coach-explanation" aria-label="Z3 explanation">
+                  <strong>Z3 · {coachExplanation.evaluation}</strong>
+                  {coachExplanation.line && <p className="fb-coach-line">{coachExplanation.line}</p>}
+                  {coachExplanation.lessons.map(({title, text}, index) => <p key={index}><strong>{title}</strong><br/>{text}</p>)}
+                  {coachExplanation.summary && <p>{coachExplanation.summary}</p>}
+                </div>}
               </section>}
               <nav className="fb-tabs fb-board-tools" aria-label="Board tools">
                 <button className={inspector === "notation" ? "active" : ""} aria-pressed={inspector === "notation"}

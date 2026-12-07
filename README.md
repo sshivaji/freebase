@@ -49,7 +49,9 @@ On a Mac already using Apple's Apache on `127.0.0.1:80`, the optional `sudo sh s
 
 Choose **New study** to create a chapter collection. Open a game from a PGN or ChessBase database, select a move, and choose **Add to study…**. The chapter opens at the selected move. You can also create chapters on a blank board or set a FEN in the editor. Studies use the same move tree, notes, diagrams, and PGN export as saved games.
 
-On [Chesswizard Freebase](https://chesswizard.org/free/), the Freechess Position Coach extension adds **Build for White** and **Build for Black** to the study. It runs its bundled Z3 and Maia engines and saves checked, annotated branches at the selected move. **Stop build** keeps completed lines. Existing variations stay in the chapter. The extension also offers optional MCP board sharing. Freebase's built-in engines, books, and local databases work independently.
+On [Chesswizard Freebase](https://chesswizard.org/free/), Freechess Position Coach adds **Build repertoire**, **Explain position**, and **Practice repertoire** to the board. It runs its bundled Z3 and Maia engines. The builder adds checked, annotated branches at the selected move and saves them in an open study chapter. **Stop build** keeps completed lines.
+
+To use Claude, add `https://chesswizard.org/mcp` as a custom OAuth connector with automatic registration. Select **Copy FEN** on the board and paste the position into your prompt. Ask Claude to explain the position, build for White or Black, or export an annotated PGN. The connector accepts the FEN directly.
 
 Choose **ChessDB.cn · online** from the **Opening book** source menu for evaluations of the displayed FEN. Choose **Save for offline use** in the header to store the browser app, import/search tools, and Stockfish Lite. The app caches other browser engine files as you use them online. MillionBase and imported books have their own local storage. Online ChessDB and MCP calls need a connection.
 
