@@ -151,7 +151,7 @@ test("the designed default and twelve themes are ready to use without customizin
   await page.goto("./");
   const board = page.locator("main .fb-board-shell").first();
   await expect(board).toHaveCSS("border-top-color", "rgb(74, 50, 38)");
-  await expect(board.locator("coords.ranks")).toHaveCount(1);
+  await expect(board.locator("coords")).toHaveCount(0);
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "2D board appearance" });
   const themes = dialog.getByRole("group", { name: "Board themes" });
@@ -164,4 +164,39 @@ test("the designed default and twelve themes are ready to use without customizin
   await dialog.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
   await page.reload();
   await expect(board).toHaveCSS("border-top-color", "rgb(44, 69, 85)");
+});
+
+test("coordinates from old preset defaults are hidden and an explicit choice survives reload", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("freebase.boardTheme2d")) {
+      localStorage.setItem("freebase.boardTheme2d", JSON.stringify({
+        format: 1, name: "Walnut & Ivory", light: "#ebd9b9", dark: "#885c47",
+        lastMove: "#f0bd53", frame: "#4a3226", finish: "wood", coordinates: true,
+      }));
+    }
+  });
+  await page.goto("./");
+  const board = page.locator("main .fb-board-shell").first();
+  await expect(board.locator("coords")).toHaveCount(0);
+  const openAppearance = () => page.getByRole("button", { name: "Appearance", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "2D board appearance" });
+  const customize = dialog.locator("summary", { hasText: "Customize or import" });
+  const checkbox = dialog.getByRole("checkbox", { name: "Show coordinates", exact: true });
+  await openAppearance();
+  await customize.click();
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.check();
+  await expect(dialog.locator("coords.ranks")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
+  await page.reload();
+  await expect(board.locator("coords.ranks")).toHaveCount(1);
+  await expect(board.locator("coords.files")).toHaveCount(1);
+
+  await openAppearance();
+  await customize.click();
+  await expect(checkbox).toBeChecked();
+  await checkbox.uncheck();
+  await dialog.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
+  await page.reload();
+  await expect(board.locator("coords")).toHaveCount(0);
 });

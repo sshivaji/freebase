@@ -2,7 +2,7 @@ import { createElement, useRef, useState } from "react";
 import { Board } from "./Board";
 import {
   BoardThemeContext, boardThemeContext, boardThemes, boardThemeStyle, checkPieceImages, defaultTheme, maxPieceBytes,
-  maxThemeBytes, pieceKeys, validateTheme, type BoardTheme,
+  matchingBoardPreset, maxThemeBytes, pieceKeys, validateTheme, type BoardTheme,
 } from "./board-theme";
 import { download, errorText } from "./helpers";
 
@@ -25,10 +25,7 @@ export function BoardAppearance({ theme, onApply }: { theme: BoardTheme; onApply
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const themeFile = useRef<HTMLInputElement>(null), pieceFiles = useRef<HTMLInputElement>(null);
-  const selectedPreset = !draft.pieces && boardThemes.find(preset =>
-    preset.name === draft.name && preset.light === draft.light && preset.dark === draft.dark &&
-    preset.lastMove === draft.lastMove && preset.frame === draft.frame &&
-    preset.finish === draft.finish && !!preset.coordinates === !!draft.coordinates);
+  const selectedPreset = matchingBoardPreset(draft);
 
   async function load(read: () => Promise<BoardTheme>) {
     setBusy(true);
@@ -61,7 +58,10 @@ export function BoardAppearance({ theme, onApply }: { theme: BoardTheme; onApply
       <div className="fb-theme-gallery" role="group" aria-label="Board themes">
         {boardThemes.map(preset => <button key={preset.name} type="button" disabled={busy}
           autoFocus={preset === (selectedPreset || defaultTheme)} aria-pressed={preset === selectedPreset}
-          onClick={() => { setDraft(preset); setError(""); }}>
+          onClick={() => {
+            setDraft(current => ({ ...preset, coordinates: current.coordinates }));
+            setError("");
+          }}>
           <span className="fb-theme-swatch cg-wrap" aria-hidden="true" style={boardThemeStyle(preset)}>
             {createElement("piece", { className: "knight black" })}
             {createElement("piece", { className: "rook white" })}
@@ -83,6 +83,11 @@ export function BoardAppearance({ theme, onApply }: { theme: BoardTheme; onApply
               onChange={event => setDraft(theme => ({ ...theme, [key]: event.target.value }))}/>
           </label>)}
         </div>
+        <label className="fb-board-coordinate-toggle">
+          <input type="checkbox" checked={!!draft.coordinates} disabled={busy}
+            onChange={event => setDraft(theme => ({ ...theme, coordinates: event.target.checked }))}/>
+          Show coordinates
+        </label>
         <div className="fb-actions">
           <button type="button" disabled={busy} onClick={() => themeFile.current?.click()}>Import theme</button>
           <button type="button" disabled={busy || !draft.name.trim()} onClick={() => {

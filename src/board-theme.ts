@@ -19,7 +19,7 @@ export interface BoardTheme {
 }
 
 function preset(name: string, light: string, dark: string, lastMove: string, frame: string, finish: Finish): BoardTheme {
-  return { format: 1, name, light, dark, lastMove, frame, finish, coordinates: true };
+  return { format: 1, name, light, dark, lastMove, frame, finish };
 }
 
 export const defaultTheme = preset("Walnut & Ivory", "#ebd9b9", "#885c47", "#f0bd53", "#4a3226", "wood");
@@ -88,13 +88,24 @@ export async function checkPieceImages(pieces?: PieceImages) {
   }));
 }
 
+export function matchingBoardPreset(theme: BoardTheme) {
+  return theme.pieces ? undefined : boardThemes.find(preset =>
+    preset.name === theme.name && preset.light === theme.light && preset.dark === theme.dark &&
+    preset.lastMove === theme.lastMove && preset.frame === theme.frame && preset.finish === theme.finish);
+}
+
 export function readBoardTheme(): BoardTheme {
-  try { return validateTheme(JSON.parse(localStorage.getItem(storageKey) || "null")); }
-  catch { return defaultTheme; }
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
+    const theme = validateTheme(stored);
+    // Older presets saved coordinates automatically, before the checkbox existed.
+    return theme.coordinates && stored.coordinatesCustomized !== true && matchingBoardPreset(theme)
+      ? { ...theme, coordinates: false } : theme;
+  } catch { return defaultTheme; }
 }
 
 export function storeBoardTheme(theme: BoardTheme) {
-  localStorage.setItem(storageKey, JSON.stringify(theme));
+  localStorage.setItem(storageKey, JSON.stringify({ ...theme, coordinatesCustomized: true }));
 }
 
 export function boardThemeStyle(theme: BoardTheme): CSSProperties {

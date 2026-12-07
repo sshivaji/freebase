@@ -101,7 +101,7 @@ export function Board({
   return (
     <div className={[
       "fb-board-shell", boardStyle === "3d" && "fb-board-3d", activeTheme?.framed && "fb-board-framed",
-      activeTheme?.customPieces && "fb-custom-pieces",
+      coordinates && "fb-board-coordinates", activeTheme?.customPieces && "fb-custom-pieces",
     ].filter(Boolean).join(" ")} style={activeTheme?.style}>
       <div
         ref={host}

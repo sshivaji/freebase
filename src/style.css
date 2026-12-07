@@ -349,7 +349,7 @@ small {
 .fb-board-framed cg-container { inset: 50% auto auto 50%; transform: translate(-50%, -50%); }
 .fb-board-framed cg-board { box-shadow: inset 0 0 0 1px #fdf8ec3b; }
 .fb-board-framed square.last-move { box-shadow: inset 0 0 0 1px #fff6; }
-.fb-board-framed .cg-wrap coords {
+.fb-board-coordinates .cg-wrap coords {
   z-index: 6;
   font-family: inherit;
   font-weight: 700;
@@ -358,12 +358,12 @@ small {
   opacity: 0.9;
   color: #241c16;
 }
-.fb-board-framed .cg-wrap coords.ranks { top: 4px; left: 4px; }
-.fb-board-framed .cg-wrap coords.ranks coord { transform: none; }
-.fb-board-framed .cg-wrap coords.files { left: 0; bottom: 4px; height: auto; text-align: right; text-transform: lowercase; }
-.fb-board-framed .cg-wrap coords.files coord { padding-right: 4px; }
-.fb-board-framed .cg-wrap coords:not(.black) coord:nth-child(odd),
-.fb-board-framed .cg-wrap coords.black coord:nth-child(even) { color: #fff8ea; text-shadow: 0 1px 2px #2d1d19a0; }
+.fb-board-coordinates .cg-wrap coords.ranks { top: 4px; left: 4px; }
+.fb-board-coordinates .cg-wrap coords.ranks coord { transform: none; }
+.fb-board-coordinates .cg-wrap coords.files { left: 0; bottom: 4px; height: auto; text-align: right; text-transform: lowercase; }
+.fb-board-coordinates .cg-wrap coords.files coord { padding-right: 4px; }
+.fb-board-coordinates .cg-wrap coords:not(.black) coord:nth-child(odd),
+.fb-board-coordinates .cg-wrap coords.black coord:nth-child(even) { color: #fff8ea; text-shadow: 0 1px 2px #2d1d19a0; }
 .fb-board.cg-wrap, .fb-preview-board.cg-wrap {
   display: block;
 }
@@ -1844,6 +1844,8 @@ tr:hover td {
 .fb-board-color-fields input { width: 48px; height: 31px; padding: 3px 5px; }
 .fb-board-appearance-fields .fb-actions { justify-content: flex-start; }
 .fb-board-appearance-fields small { overflow-wrap: anywhere; }
+.fb-board-coordinate-toggle { flex-direction: row; align-items: center; gap: 7px; }
+.fb-board-coordinate-toggle input { margin: 0; }
 @media (max-width: 620px) {
   .fb-board-appearance-grid { grid-template-columns: 1fr; }
   .fb-theme-preview { width: min(196px, 100%); margin: auto; }
