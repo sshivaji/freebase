@@ -26,6 +26,8 @@ import { CandidateMove } from "./EngineMove";
 import { DatabaseClient, type Progress } from "./database";
 import { isReferenceDatabase, workingDatabase } from "./database-policy";
 import { TwicDownload, disableTwicDownload } from "./TwicDownload";
+import { existingLibrary, LUMBRAS_PGN, sharedLibrary } from "./existing-library";
+import { LumbrasDownload } from "./LumbrasDownload";
 import { BrowserEngine, ENGINES, engineName, type EngineMode } from "./engine";
 import { analyzeGame, analysisMoves, type AnalysisOptions } from "./analysis";
 import { insertEngineLine, insertEngineMove } from "./engine-line";
@@ -81,7 +83,7 @@ const fresh = (): Workspace => ({
 });
 const emptySearch: Search = {};
 type WorkspaceView = "board" | "library" | "repertoire" | "preparation";
-type LibraryView = "games" | "players" | "events" | "openings" | "table" | "collections";
+type LibraryView = "games" | "players" | "events" | "openings" | "table" | "collections" | "downloads";
 type InspectorPanel = "notation" | "tree" | "book";
 type RepertoireSide = "white" | "black";
 
@@ -117,6 +119,7 @@ export function App() {
   const [view, setView] = useState<WorkspaceView>(() =>
     workspaceViews.find(item => item.id === workspacePreference("view"))?.id || "board");
   const [libraryView, setLibraryView] = useState<LibraryView>("games");
+  const inDatabase = libraryView !== "collections" && libraryView !== "downloads";
   const [gameList, setGameList] = useState(() => workspacePreference("gameList") === "true");
   const [engineVisible, setEngineVisible] = useState(() => workspacePreference("engineVisible") !== "false");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => workspacePreference("sidebarCollapsed") === "true");
@@ -337,6 +340,9 @@ export function App() {
     node = ws.tree.nodes[ws.current];
   const referenceDatabase = isReferenceDatabase(library);
   const databases = libraries.filter(item => !item.study);
+  const sidebarDatabases = [...databases].sort((a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)));
+  const lumbras = databases.find(item => item.count > 0 && (item.id.startsWith("lumbras-masters-history-") || /lumbra/i.test(item.name)));
+  const installedLumbras = databases.some(item => item.referencePack?.id === "lumbras-masters-history" && item.referencePack.complete);
   const studies = libraries.filter(item => item.study);
   const reportLibrary = databases.find(item => item.id === active) || databases[0];
   const shownStudies = studies.filter(study => repertoireSide === "all" || repertoireSides[study.id] === repertoireSide);
@@ -376,6 +382,17 @@ export function App() {
     setError(errorText(e));
     setNotice("");
   };
+  useEffect(() => {
+    if (!sharedLibrary) return;
+    const reloadLibraries = () => void refresh().catch(handleError);
+    const channel = new BroadcastChannel("freebase-reference");
+    channel.addEventListener("message", reloadLibraries);
+    window.addEventListener("focus", reloadLibraries);
+    return () => {
+      channel.close();
+      window.removeEventListener("focus", reloadLibraries);
+    };
+  }, []);
   const prepareQuery = () => {
     // Change the page label and its loading state together; never pair a new
     // page number/sort direction with rows from the preceding request.
@@ -600,6 +617,10 @@ export function App() {
   function openAllDatabases() {
     switchView("library");
     setLibraryView("collections");
+  }
+  function openDownloads() {
+    switchView("library");
+    setLibraryView("downloads");
   }
   function filterRepertoire(side: RepertoireSide | "all") {
     setRepertoireSide(side);
@@ -955,14 +976,14 @@ export function App() {
     return () => { live = false; task.cancel(); };
   }, [view, panel, treeResult, treePending, active, reference, node.fen, treeSearch]);
   useEffect(() => {
-    if (view !== "library" || libraryView === "games" || libraryView === "collections" || !active) return;
+    if (view !== "library" || libraryView === "games" || !inDatabase || !active) return;
     let live = true;
     setStats(null);
     const task = db.request<DatabaseStats>("stats", { db: active, search });
     void task.then(result => { if (live) setStats(result); })
       .catch(error => { if (live) handleError(error); });
     return () => { live = false; task.cancel(); };
-  }, [view, libraryView, active, search, revision]);
+  }, [view, libraryView, inDatabase, active, search, revision]);
   useEffect(() => {
     if (
       !play ||
@@ -1741,7 +1762,10 @@ export function App() {
           <div className="fb-sidebar-libraries">
             <div className="fb-sidebar-label">Databases</div>
             <button className="fb-sidebar-link" onClick={openAllDatabases} aria-current={view === "library" && libraryView === "collections" ? "page" : undefined}>All databases</button>
-            {databases.filter(item => pins.includes(item.id)).map(item => <button className="fb-sidebar-link fb-pinned-db" key={item.id}
+            <button className="fb-sidebar-link" onClick={openDownloads}
+              aria-current={view === "library" && libraryView === "downloads" ? "page" : undefined}>Get databases</button>
+            {sidebarDatabases.map(item => <button className="fb-sidebar-link fb-saved-db" key={item.id}
+              aria-current={view === "library" && inDatabase && active === item.id ? "page" : undefined}
               disabled={!!buildRequest.current} title={item.name} onClick={() => openCollection(item.id, "library")}>
               <span>{item.name}</span><small>{item.count.toLocaleString()}</small>
             </button>)}
@@ -1766,11 +1790,11 @@ export function App() {
                   openCollection(library.id, "repertoire");
                 }}>{library.name}<span aria-hidden="true"> ›</span></button>
               </div>}
-              <h1>{view === "board" ? positionTitle : view === "repertoire" ? "Repertoire" : view === "preparation" ? "Preparation" : libraryView === "collections" ? "All databases" : library?.name || "Library"}</h1>
+              <h1>{view === "board" ? positionTitle : view === "repertoire" ? "Repertoire" : view === "preparation" ? "Preparation" : libraryView === "collections" ? "All databases" : libraryView === "downloads" ? "Get databases" : library?.name || "Library"}</h1>
               {view === "board" && <span className="fb-muted">
                 {library?.study ? chapterStatus : <>{saveDestination && `Save to ${saveDestination.name}`}{ws.dirty ? " · Unsaved edits" : ""}</>}
               </span>}
-              {view === "library" && libraryView !== "collections" && library && <span className="fb-muted">
+              {view === "library" && inDatabase && library && <span className="fb-muted">
                 {library.count.toLocaleString()} {library.study ? "chapters" : "games"}{referenceDatabase ? " · Reference database" : ""}
               </span>}
             </div>
@@ -1843,8 +1867,9 @@ export function App() {
               </button>
             </div>}
             {view === "library" && <div className="fb-actions">
-              {libraryView !== "collections" && collectionSelector}
-              <button disabled={job || loading} onClick={() => createCollection(false)}>New database</button>
+              {inDatabase && collectionSelector}
+              {libraryView === "downloads" ? <button onClick={openAllDatabases}>All databases</button> : <button onClick={openDownloads}>Get databases</button>}
+              {libraryView !== "downloads" && <button disabled={job || loading} onClick={() => createCollection(false)}>New database</button>}
               <button className="primary" disabled={job || loading} onClick={() => filesRef.current?.click()}>Import files</button>
               <details className="fb-menu fb-workspace-menu">
                 <summary>More</summary>
@@ -2322,23 +2347,40 @@ export function App() {
               </div>
             </section>)}
           </div>}
-          <section className="fb-library-feed" hidden={view !== "library" || libraryView !== "collections"}>
-          <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
-            onOpen={id => openCollection(id, "library")} onReady={async (twic) => {
-              const current: Library[] = await db.request("libraries");
-              setLibraries(current); setRevision(v => v + 1);
-              // A fresh laptop opens the downloaded games. Existing games,
-              // replay positions and edits keep their current workspace.
-              if (!job && !wsRef.current.dirty && !wsRef.current.record && wsRef.current.tree.nodes.length === 1 &&
-                  current.find(l => l.id === activeRef.current)?.name === "My games" &&
-                  current.filter(l => l.id !== twic.id).every(l => l.count === 0)) changeDb(twic.id);
-            }} />
-          </section>
-          {view === "library" && libraryView !== "collections" && <nav className="fb-library-tabs" aria-label="Library views">
+          <div className="fb-database-sources" hidden={view !== "library" || libraryView !== "downloads"}>
+            {existingLibrary && !sharedLibrary && <div className="fb-existing-library">
+              <strong>Previously saved databases</strong>
+              <p>This preview address has its own storage. Open the original Freebase address in the browser profile you used to save your databases.</p>
+              <a href={existingLibrary.href} target="_blank" rel="noreferrer">Open existing Freebase library</a>
+            </div>}
+            <section className="fb-database-source" aria-label="The Week in Chess">
+              <h2>The Week in Chess</h2>
+              <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
+                onOpen={id => openCollection(id, "library")} onReady={async (twic) => {
+                  const current: Library[] = await db.request("libraries");
+                  setLibraries(current); setRevision(v => v + 1);
+                  // A fresh laptop opens the downloaded games. Existing games,
+                  // replay positions and edits keep their current workspace.
+                  if ((view === "board" || view === "library" && libraryView === "games") &&
+                      !job && !wsRef.current.dirty && !wsRef.current.record && wsRef.current.tree.nodes.length === 1 &&
+                      current.find(l => l.id === activeRef.current)?.name === "My games" &&
+                      current.filter(l => l.id !== twic.id).every(l => l.count === 0)) openCollection(twic.id, "library");
+                }} />
+            </section>
+            <section className="fb-database-source" aria-label="Lumbra’s Gigabase">
+              <h2>Lumbra’s Gigabase</h2>
+              {lumbras && <p><button onClick={() => openCollection(lumbras.id, "library")}>Open {lumbras.name}</button></p>}
+              {sharedLibrary && !installedLumbras && <LumbrasDownload client={db} library={sharedLibrary} onInstalled={() => void refresh().catch(handleError)} />}
+              {existingLibrary && <p><a href={existingLibrary.href} target="_blank" rel="noreferrer">Open Lumbras installer</a> in the original Freebase app{sharedLibrary ? " to manage reference updates." : ". Choose Download reference database under Lumbras."}</p>}
+              <p>For a different collection, download a PGN archive from Lumbra, extract it, then use <strong>Import files</strong>.</p>
+              <a href={LUMBRAS_PGN} target="_blank" rel="noreferrer">Lumbra’s PGN downloads</a>
+            </section>
+          </div>
+          {view === "library" && inDatabase && <nav className="fb-library-tabs" aria-label="Library views">
             {libraryViews.map(item => <button key={item.id} aria-pressed={libraryView === item.id}
               onClick={() => { setLibraryView(item.id); setPreviewId(""); }}>{item.label}</button>)}
           </nav>}
-          {view === "library" && libraryView !== "games" && libraryView !== "collections" &&
+          {view === "library" && libraryView !== "games" && libraryView !== "collections" && libraryView !== "downloads" &&
             <StatisticsPanel key={`${active}/${libraryView}`} mode={libraryView} stats={stats}
               onSearch={query => {
                 setFilter({ ...search, playerNames: undefined, playerColor: undefined, ...query });

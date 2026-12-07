@@ -1621,9 +1621,9 @@ tr:hover td {
 .fb-sidebar-libraries { margin: 25px 0 12px; padding-top: 16px; border-top: 1px solid #42534a; }
 .fb-sidebar-label { padding: 0 10px 7px; color: #b8c6b9; font-size: 11px; font-weight: 650; }
 .fb-sidebar-link { font-size: 13px; }
-.fb-pinned-db { padding-left: 19px; gap: 6px; }
-.fb-pinned-db span { overflow: hidden; text-overflow: ellipsis; }
-.fb-pinned-db small { margin-left: auto; color: #b6c4b5; flex-shrink: 0; }
+.fb-saved-db { padding-left: 19px; gap: 6px; }
+.fb-saved-db span { overflow: hidden; text-overflow: ellipsis; }
+.fb-saved-db small { margin-left: auto; color: #b6c4b5; flex-shrink: 0; }
 .fb-sidebar-footer { margin-top: auto; padding-top: 18px; }
 .fb-sidebar-footer > button:not(.fb-sidebar-link), .fb-sidebar-footer > span { margin: 0 0 6px; }
 .fb-sidebar-footer > button:not(.fb-sidebar-link) { color: #e0e8dc; background: #35463c; border-color: #586b5f; width: 100%; font-size: 12px; }
@@ -1718,7 +1718,12 @@ tr:hover td {
 .fb-collection-menu { margin: 8px 7px 0 0; }
 .fb-collection-menu > summary { padding: 4px 8px; border-color: transparent; }
 .fb-collection-menu > div { min-width: 143px; }
-.fb-library-feed { margin-top: 14px; }
+.fb-database-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 14px; }
+.fb-database-source, .fb-existing-library { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--paper); }
+.fb-database-source h2 { margin: 0 0 10px; font-size: 16px; }
+.fb-database-source p, .fb-existing-library p { margin: 8px 0; font-size: 13px; }
+.fb-database-source .fb-twic { padding: 0; border: 0; margin: 0; }
+.fb-existing-library { grid-column: 1 / -1; }
 .fb-repertoire-chapters { margin-top: 19px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); }
 .fb-repertoire-chapters .fb-section-head { flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .fb-repertoire-chapters .fb-section-head h2 { margin: 0; }

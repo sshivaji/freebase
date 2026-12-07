@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DatabaseClient } from './database';
 import type { Library } from './model';
+import { sharedLibrary } from './existing-library';
 import { TWIC_SOURCE, validateTwicManifest } from './twic-manifest';
 
 const preference = 'freebase.twic.auto';
@@ -29,7 +30,7 @@ export function TwicDownload({ ready, libraries, onReady, onChange, onOpen }: {
     try {
       if(!navigator.locks) throw new Error('Automatic TWIC import needs a browser with Web Locks support.');
       await navigator.locks.request('freebase:twic-import',{signal:controller.signal},async()=>{
-        const base=new URL(`${import.meta.env.BASE_URL}data/twic/`,location.origin);
+        const base=new URL('data/twic/', sharedLibrary ?? new URL(import.meta.env.BASE_URL, location.origin));
         const response=await fetch(new URL('latest.json',base),{signal:controller.signal,credentials:'omit',cache:'no-store'});
         if(response.status===204 || response.status===404 || response.headers.get('content-type')?.includes('text/html')) {
           setUnavailable(true);setMessage('');return;
@@ -90,10 +91,11 @@ export function TwicDownload({ ready, libraries, onReady, onChange, onOpen }: {
         : !unavailable && <button className="fb-link" disabled={!ready} onClick={()=>void start()}>{failed ? 'Retry TWIC' : 'Check TWIC'}</button>}
     </div>
     {message && <p aria-live="polite">{message}</p>}
+    {unavailable && <p>Choose an issue in the archive, then import its extracted PGN.</p>}
     {!unavailable && <label><input type="checkbox" checked={enabled} onChange={e=> {
       const value=e.target.checked;try {localStorage.setItem(preference,String(value));} catch {/* Optional preference. */}
       setEnabled(value);
     }}/>Download latest issue on startup</label>}
-    <small><a href={TWIC_SOURCE} target="_blank" rel="noreferrer">TWIC · Mark Crowther</a> · personal use</small>
+    <small><a href={TWIC_SOURCE} target="_blank" rel="noreferrer">TWIC archive</a> · personal use</small>
   </section>;
 }

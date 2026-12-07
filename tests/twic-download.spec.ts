@@ -17,60 +17,81 @@ async function libraries(page:Page) {
     try {return await client.request('libraries');} finally {client.close();}
   });
 }
+const downloadsPage = (page: Page) => page.locator('#fb-sidebar').getByRole('button', {name:'Get databases',exact:true});
+const savedDatabase = (page: Page, name: string) => page.locator(`#fb-sidebar .fb-saved-db[title="${name}"]`);
+async function startWithTwic(page: Page) {
+  await page.goto('./');
+  await expect(page.getByRole('heading',{name:'TWIC 1666',exact:true})).toBeVisible();
+}
 test('startup downloads a separate reference, opens it, supports replay/search and reuses it on reload',async({page,context})=>{
   const downloads=await routes(context);
-  await page.goto('./');
-  await expect(page.locator('.fb-twic')).toContainText('2 games');
-  await expect(page.locator('.fb-db.active')).toContainText('TWIC 1666');
+  await startWithTwic(page);
+  await expect(savedDatabase(page, 'TWIC 1666')).toHaveAttribute('aria-current','page');
   await expect(page.locator('.fb-games-head')).toContainText('2 of 2');
   await page.getByRole('row',{name:'Open Latest White – Latest Black',exact:true}).click();
   await page.getByRole('button',{name:'Next move',exact:true}).click();
   await expect(page.locator('.fb-navigation')).toContainText('1. e4');
+  await savedDatabase(page, 'TWIC 1666').click();
   await page.getByPlaceholder('Search players or events…').fill('Second White');
   await expect(page.locator('.fb-games-head')).toContainText('1 of 2');
   expect((await libraries(page)).find((l:any)=>l.id==='twic-1666')).toMatchObject({count:2,readOnly:true,storage:'native-v1',twic:{complete:true}});
-  await page.reload();await expect(page.locator('.fb-twic')).toContainText('2 games');
+  await page.reload();
+  await downloadsPage(page).click();
+  await expect(page.locator('.fb-twic')).toContainText('2 games');
   expect(downloads()).toBe(1);
   expect((await libraries(page)).filter((l:any)=>l.twic)).toHaveLength(1);
 });
 test('new issues keep existing databases and the open workspace',async({page,context})=>{
   let issue=1666;await routes(context,{issue:()=>issue});
-  await page.goto('./');await expect(page.locator('.fb-db.active')).toContainText('TWIC 1666');
+  await startWithTwic(page);
   await page.getByRole('row',{name:'Open Latest White – Latest Black',exact:true}).click();
   await page.getByRole('button',{name:'Next move',exact:true}).click();
   await page.getByRole('button',{name:'Add comment',exact:true}).click();
   await page.getByLabel('Comment',{exact:true}).fill('Keep my unsaved analysis');
   await page.getByRole('button',{name:'Apply',exact:true}).click();
-  issue=1667;await page.getByRole('button',{name:'Check TWIC',exact:true}).click();
+  issue=1667;
+  await downloadsPage(page).click();
+  await page.getByRole('button',{name:'Check TWIC',exact:true}).click();
   await expect(page.locator('.fb-twic')).toContainText('TWIC 1667');
   await expect(page.getByRole('button',{name:'Check TWIC',exact:true})).toBeVisible();
-  await expect(page.locator('.fb-db.active')).toContainText('TWIC 1666');
+  await expect(savedDatabase(page, 'TWIC 1666')).toBeVisible();
+  await page.getByRole('navigation',{name:'Workspace views'}).getByRole('button',{name:'Board',exact:true}).click();
   await expect(page.locator('.fb-navigation')).toContainText('1. e4');
   await expect(page.getByText('Keep my unsaved analysis',{exact:true})).toBeVisible();
   expect((await libraries(page)).filter((l:any)=>l.twic).map((l:any)=>l.count)).toEqual([2,2]);
 });
 test('network errors can be retried; deleting an issue disables automatic reimport',async({page,context})=>{
   let status=503;const downloads=await routes(context,{status:()=>status});
-  await page.goto('./');await expect(page.locator('.fb-twic')).toContainText('unavailable right now');
+  await page.goto('./');
+  await downloadsPage(page).click();
+  await expect(page.locator('.fb-twic')).toContainText('unavailable right now');
   expect((await libraries(page)).filter((l:any)=>l.twic)).toHaveLength(0);
   status=200;await page.getByRole('button',{name:'Retry TWIC',exact:true}).click();
   await expect(page.locator('.fb-twic')).toContainText('2 games');
-  page.on('dialog',dialog=>dialog.accept());
-  await page.getByRole('button',{name:'Delete database TWIC 1666',exact:true}).click();
-  await expect(page.locator('.fb-db').filter({hasText:'TWIC 1666'})).toHaveCount(0);
+  await page.locator('#fb-sidebar').getByRole('button',{name:'All databases',exact:true}).click();
+  await page.getByLabel('Actions for TWIC 1666',{exact:true}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Delete database',exact:true}).click();
+  await expect(savedDatabase(page, 'TWIC 1666')).toHaveCount(0);
+  await downloadsPage(page).click();
   await expect(page.getByRole('checkbox',{name:'Download latest issue on startup'})).not.toBeChecked();
-  await page.reload();await expect(page.locator('.fb-db.active')).toContainText('My games');
+  await page.reload();
+  await expect(savedDatabase(page, 'My games')).toBeVisible();
+  await expect(savedDatabase(page, 'TWIC 1666')).toHaveCount(0);
   expect(downloads()).toBe(1);
 });
 test('checksum mismatch never creates or modifies a database',async({page,context})=>{
   await routes(context);
   await context.route('**/data/twic/twic*.pgn',route=>route.fulfill({body:pgn.replace('Latest White','Wrong! White')}));
-  await page.goto('./');await expect(page.locator('.fb-twic')).toContainText('checksum failed');
+  await page.goto('./');
+  await downloadsPage(page).click();
+  await expect(page.locator('.fb-twic')).toContainText('checksum failed');
   expect((await libraries(page)).filter((l:any)=>l.twic)).toHaveLength(0);
 });
 test('two tabs share the import lock and download each issue once',async({page,context})=>{
   const downloads=await routes(context), second=await context.newPage();
   await Promise.all([page.goto('./'),second.goto('./')]);
+  await Promise.all([downloadsPage(page).click(), downloadsPage(second).click()]);
   // Includes cold WASM startup, indexing, and acquiring the other tab's lock.
   await expect(page.locator('.fb-twic')).toContainText('2 games', {timeout:15000});
   await expect(second.locator('.fb-twic')).toContainText('2 games', {timeout:15000});
@@ -78,7 +99,7 @@ test('two tabs share the import lock and download each issue once',async({page,c
   expect((await libraries(page)).filter((l:any)=>l.twic)).toHaveLength(1);
 });
 test('cancelled imports retain committed games and retry without duplicates',async({page})=>{
-  await page.goto('./');await expect(page.locator('.fb-db.active')).toContainText('My games');
+  await page.goto('./');await expect(savedDatabase(page, 'My games')).toBeVisible();
   const text=Array.from({length:30000},(_,i)=>`[Event "Issue game ${i}"]\n1.e4 {${'A comment '.repeat(40)}} e5 2.Nf3 Nc6 *\n`).join('\n');
   const result=await page.evaluate(async({text,manifest})=>{
     const path='/freebase/src/database.ts';const {DatabaseClient}=await import(path);const client=new DatabaseClient();
@@ -96,4 +117,14 @@ test('cancelled imports retain committed games and retry without duplicates',asy
   expect(result.cancelled).toBe(true);expect(result.partial).toBeGreaterThan(0);
   expect(result.count).toBe(30000);expect(result.complete).toBe(true);expect(result.reimported).toBe(0);
   expect(result.guarded).toContain('reference database');
+});
+
+test('database downloads are reachable from the board alongside unpinned saved libraries', async ({page}) => {
+  await page.goto('./');
+  await expect(savedDatabase(page, 'My games')).toBeVisible();
+  await downloadsPage(page).click();
+  await expect(page.getByRole('heading',{name:'Get databases',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'TWIC archive',exact:true})).toHaveAttribute('href','https://theweekinchess.com/twic');
+  await expect(page.getByRole('link',{name:'Lumbra’s PGN downloads',exact:true})).toHaveAttribute('href','https://lumbrasgigabase.com/en/download-area-en/');
+  await expect(page.getByRole('button',{name:'Import files',exact:true})).toBeVisible();
 });

@@ -1,3 +1,5 @@
+import { sharedLibrary } from "./existing-library";
+
 export interface Progress {
   message: string;
   current?: number;
@@ -13,6 +15,7 @@ const writes = new Set([
   "reindex",
   "editHeaders",
   "importTwic",
+  "importReferencePack",
   "restoreTrash",
   "purgeTrash",
   "mergeDuplicates",
@@ -34,10 +37,9 @@ export class DatabaseClient {
     }
   >();
   private start() {
-    const worker = new Worker(
-      new URL("./database.worker.ts", import.meta.url),
-      { type: "module" },
-    );
+    const worker = sharedLibrary
+      ? new Worker(new URL("src/database.worker.ts?worker_file&type=module", sharedLibrary), { type: "module" })
+      : new Worker(new URL("./database.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (e) => {
       const p = this.pending.get(e.data.id);
       if (!p || p.worker !== worker) return;
