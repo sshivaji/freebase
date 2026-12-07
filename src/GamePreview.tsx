@@ -6,10 +6,11 @@ import { mainline, parseGame, type GameRecord, type GameTree } from "./model";
 import { Notation } from "./Notation";
 import { chapterName } from "./repertoire-bridge";
 
-export function GamePreview({ client, id, boardStyle, onClose, onOpen }: {
+export function GamePreview({ client, id, boardStyle, titleFallback, onClose, onOpen }: {
   client: DatabaseClient;
   id: string;
   boardStyle: BoardStyle;
+  titleFallback?: string;
   onClose: () => void;
   onOpen: (node: number) => void;
 }) {
@@ -29,7 +30,7 @@ export function GamePreview({ client, id, boardStyle, onClose, onOpen }: {
 
   const noMove = () => {};
   const node = tree?.nodes[current];
-  const title = tree ? chapterName(tree) : "";
+  const title = tree ? chapterName(tree, titleFallback) : "";
   const description = tree ? [tree.headers.Event === title ? "" : tree.headers.Event, tree.headers.Date, tree.headers.Result]
     .filter(value => value && /[^?.*]/.test(value)).join(" · ") : "";
   const end = useMemo(() => tree ? mainline(tree).at(-1)?.id ?? 0 : 0, [tree]);

@@ -30,10 +30,10 @@ export function boardContext(tree: GameTree, id: number, title?: string) {
   };
 }
 
-export function chapterName(tree: Pick<GameTree, "headers">) {
+export function chapterName(tree: Pick<GameTree, "headers">, fallback = "Analysis") {
   const {ChapterName, Event, White, Black} = tree.headers;
-  return ChapterName || (Event && Event !== "?" && Event !== "Casual game" ? Event
-    : White && Black && White !== "?" && Black !== "?" ? `${White} – ${Black}` : "Analysis");
+  return ChapterName?.trim() || (Event && Event !== "?" && Event !== "Casual game" ? Event
+    : White && Black && White !== "?" && Black !== "?" ? `${White} – ${Black}` : fallback);
 }
 
 export function buildPositionLabel(tree: GameTree, node: number) {

@@ -175,3 +175,52 @@ test("a ChessBase archive opens as a searchable local collection", async ({ page
   await expect(workspace(page, "Board")).toHaveAttribute("aria-current", "page");
   await expect(page.getByLabel("Game notation").locator(".fb-move").first()).toBeVisible();
 });
+
+test("the board names a chapter on first save and opens its exact study", async ({ page }) => {
+  await page.goto("./");
+  await workspace(page, "Repertoire").click();
+  await page.getByRole("button", { name: "New study", exact: true }).click();
+  await page.getByRole("textbox", { name: "Study name" }).fill("Test2");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "New chapter", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Untitled chapter" })).toBeVisible();
+  await expect(page.getByText("Unsaved draft", { exact: true })).toBeVisible();
+  const studyLink = page.getByRole("button", { name: "Test2", exact: true });
+  await expect(studyLink).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Chapter", exact: true })).toHaveCount(0);
+
+  await more(page).click();
+  await page.getByRole("button", { name: "Paste PGN", exact: true }).click();
+  await page.getByRole("textbox", { name: "PGN text" }).fill("1. e4 e6 2. d4 d5 *");
+  await page.getByRole("button", { name: "Open as game" }).click();
+  await studyLink.click();
+  await expect(page.getByRole("region", { name: "Repertoire chapters" })).toContainText("Test2");
+  await expect(page.getByRole("region", { name: "Repertoire chapters" })).toContainText("Add a chapter");
+  await workspace(page, "Board").click();
+  await expect(page.getByRole("button", { name: "1. e4", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Save chapter…", exact: true }).click();
+  const saveDialog = page.getByRole("dialog", { name: "Save chapter" });
+  await expect(saveDialog).toContainText("Test2");
+  const name = saveDialog.getByRole("textbox", { name: "Chapter name" });
+  await expect(name).toHaveValue("");
+  await name.fill("French Defence");
+  await saveDialog.getByRole("button", { name: "Save chapter", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "French Defence" })).toBeVisible();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await page.getByRole("textbox", { name: "Comment" }).fill("Prepare the center.");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "French Defence" })).toBeVisible();
+  await expect(page.getByText("Prepare the center.", { exact: true })).toBeVisible();
+
+  await studyLink.click();
+  await expect(page.getByRole("region", { name: "Repertoire chapters" }).getByRole("button", { name: "French Defence", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "French Defence", exact: true }).click();
+  await expect(page.getByText("Saved in this browser", { exact: true })).toBeVisible();
+});

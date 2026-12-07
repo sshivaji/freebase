@@ -265,11 +265,13 @@ export function App() {
       | "lichess"
       | "chesscom"
       | "newCollection"
+      | "saveChapter"
     >(null),
     [text, setText] = useState(""),
     [title, setTitle] = useState("");
   const [newDbForSave, setNewDbForSave] = useState(false);
   const [newStudy, setNewStudy] = useState(false);
+  const [chapterSave, setChapterSave] = useState<{ study: Library; copy: boolean }>();
   const [chapterDraft, setChapterDraft] = useState<{name: string; study: string}>();
   const [coachAvailable, setCoachAvailable] = useState(false);
   const [buildStatus, setBuildStatus] = useState("");
@@ -353,7 +355,8 @@ export function App() {
   const saveDestination = library?.study ? library : workingDatabase(libraries, workingDatabaseId, active);
   const saveDestinationName = saveDestination?.name || "Work";
   const redirectsSave = saveDestination?.id !== active;
-  const positionTitle = chapterName(ws.tree);
+  const positionTitle = library?.study ? chapterName(ws.tree, "Untitled chapter") : chapterName(ws.tree);
+  const chapterStatus = !ws.record ? "Unsaved draft" : ws.dirty ? "Unsaved changes" : "Saved in this browser";
   const gameDetails = [ws.tree.headers.Site, ws.tree.headers.Date, ws.tree.headers.ECO]
     .filter(value => value && /[^?.]/.test(value)).join(" · ");
   useEffect(() => {
@@ -636,11 +639,11 @@ export function App() {
   function copyToStudy() {
     const study = library?.study ? library : libraries.find(item => item.study);
     if (!study) return;
-    setChapterDraft({name: chapterName(wsRef.current.tree), study: study.id});
+    setChapterDraft({name: chapterName(wsRef.current.tree, ""), study: study.id});
   }
   const safeLeave = () =>
     !wsRef.current.dirty ||
-    window.confirm("This game has unsaved edits. Discard these edits?");
+    window.confirm(`This ${library?.study ? "chapter" : "game"} has unsaved edits. Discard these edits?`);
   const changeDb = (id: string) => {
     requestedCollection.current = id;
     if (id === activeRef.current) return;
@@ -823,7 +826,8 @@ export function App() {
         const draft: Draft = { id, db: database, updated: Date.now(), pgn: serializeGame(w.tree),
           path: pathTo(w.tree, w.current).map((n) => n.uci),
           record: w.record ? { id: w.record.id, revision: w.record.revision } : undefined,
-          label: `${w.tree.headers.White} – ${w.tree.headers.Black}` };
+          label: libraries.some(item => item.id === database && item.study)
+            ? chapterName(w.tree, "Untitled chapter") : `${w.tree.headers.White} – ${w.tree.headers.Black}` };
         draftTrees.current[database] = w.tree;
         draftQueue.current = draftQueue.current.then(() => saveDraft(draft)).then(() => {
           // An older queued write can complete after another edit. Only the
@@ -838,7 +842,7 @@ export function App() {
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [workspaces]);
+  }, [workspaces, libraries]);
   async function restoreDraft(draft: Draft) {
     cancelStartupResume();
     if (!safeLeave()) return;
@@ -1159,11 +1163,14 @@ export function App() {
     chooseWorkingDatabase(destination.id);
     return destination;
   }
-  async function save(copy = false, replaceReference = false) {
-    if (savingRef.current || job || !activeRef.current) return;
+  async function save({ copy = false, replaceReference = false, name, studyId }: {
+    copy?: boolean; replaceReference?: boolean; name?: string; studyId?: string;
+  } = {}) {
+    if (savingRef.current || job || !activeRef.current) return false;
     savingRef.current = true;
     setSaving(true);
     cancelStartupResume();
+    setError("");
     try {
       const w = wsRef.current;
       const sourceId = activeRef.current;
@@ -1171,9 +1178,17 @@ export function App() {
       const destination = replaceReference ? library! : await writeDestination(sourceId);
       const dbId = destination.id;
       const redirected = dbId !== sourceId;
+      if (studyId && dbId !== studyId) throw new Error("The save destination changed. Reopen Save chapter to check the destination.");
+      if (destination.study && (copy || redirected || !w.record) && !name) {
+        setChapterSave({ study: destination, copy });
+        setTitle(chapterName(w.tree, ""));
+        setDialog("saveChapter");
+        return false;
+      }
+      const tree = name ? { ...w.tree, headers: { ...w.tree.headers, ChapterName: name } } : w.tree;
       const saved: GameRecord = await db.request("save", {
         db: dbId,
-        pgn: serializeGame(w.tree),
+        pgn: serializeGame(tree),
         id: copy || redirected ? undefined : w.record?.id,
         revision: w.record?.revision,
         replaceReference,
@@ -1182,15 +1197,20 @@ export function App() {
         if (redirected) return all; // Preserve both open editors, including unsaved work.
         const now = all[dbId] || w;
         if (now.record?.id !== w.record?.id) return all;
+        const dirty = now.tree !== w.tree;
         return {
           ...all,
-          [dbId]: { ...now, record: saved, cleanTree: w.tree, dirty: now.tree !== w.tree },
+          [dbId]: { ...now, tree: dirty ? now.tree : tree, record: saved, cleanTree: tree, dirty },
         };
       });
       await refresh();
-      setNotice(redirected ? `Saved a copy in “${destination.name}”.` : replaceReference ? "Reference game replaced." : copy ? "Saved a new copy." : "Game saved in this browser.");
+      setNotice(destination.study ? `Saved “${chapterName(tree, "Untitled chapter")}” in “${destination.name}”.`
+        : redirected ? `Saved a copy in “${destination.name}”.`
+        : replaceReference ? "Reference game replaced." : copy ? "Saved a new copy." : "Game saved in this browser.");
+      return true;
     } catch (e) {
       handleError(e);
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1739,9 +1759,16 @@ export function App() {
             }}/>
           <header className="fb-toolbar">
             <div className="fb-workspace-heading">
+              {view === "board" && library?.study && <div className="fb-study-location" aria-label="Current study">
+                <span>Study</span>
+                <button className="fb-link" disabled={job || saving} title="Browse saved chapters" onClick={() => {
+                  if (repertoireSide !== "all" && repertoireSide !== repertoireSides[library.id]) setRepertoireSide("all");
+                  openCollection(library.id, "repertoire");
+                }}>{library.name}<span aria-hidden="true"> ›</span></button>
+              </div>}
               <h1>{view === "board" ? positionTitle : view === "repertoire" ? "Repertoire" : view === "preparation" ? "Preparation" : libraryView === "collections" ? "All databases" : library?.name || "Library"}</h1>
               {view === "board" && <span className="fb-muted">
-                {saveDestination && `Save to ${saveDestination.name}`}{ws.dirty ? " · Unsaved edits" : ""}
+                {library?.study ? chapterStatus : <>{saveDestination && `Save to ${saveDestination.name}`}{ws.dirty ? " · Unsaved edits" : ""}</>}
               </span>}
               {view === "library" && libraryView !== "collections" && library && <span className="fb-muted">
                 {library.count.toLocaleString()} {library.study ? "chapters" : "games"}{referenceDatabase ? " · Reference database" : ""}
@@ -1759,7 +1786,7 @@ export function App() {
                   <button disabled={job || loading} onClick={openSamples}>Try sample games</button>
                   <hr />
                   <button disabled={!active || job} onClick={() => editDialog("fen")}>Set position</button>
-                  <button disabled={!active || job} onClick={() => { cancelStartupResume(); setDialog("headers"); }}>Edit game information</button>
+                  <button disabled={!active || job} onClick={() => { cancelStartupResume(); setDialog("headers"); }}>{library?.study ? "Edit chapter information" : "Edit game information"}</button>
                   <button disabled={!active || job || !!play || !node.children.length} onClick={() => setDialog("training")}>Practice game</button>
                   <hr />
                   <button disabled={!active || job || copying} onClick={() => copyGames("current")}>Copy game</button>
@@ -1782,8 +1809,8 @@ export function App() {
                   <option value="new">New database…</option>
                     </select>
                   </label>}
-                  <button disabled={job || saving || !active} onClick={() => save(true)}>
-                    {redirectsSave ? `Save a copy to ${saveDestinationName}` : library?.study ? "Save as new chapter" : "Save as new game"}
+                  <button disabled={job || saving || !active} onClick={() => save({ copy: true })}>
+                    {redirectsSave ? `Save a copy to ${saveDestinationName}` : library?.study ? "Save as new chapter…" : "Save as new game"}
                   </button>
                   <button disabled={!active} onClick={() => exportGames("current")}>Export current PGN</button>
                   <button disabled={!active} onClick={() => {
@@ -1810,7 +1837,9 @@ export function App() {
                 </div>
               </details>
               <button className="primary" disabled={job || saving || !active} onClick={() => save()}>
-                {saving ? "Saving…" : library?.study ? "Save chapter" : "Save game"}
+                {saving ? "Saving…" : saveDestination?.study
+                  ? ws.record?.db === saveDestination.id ? "Save changes" : "Save chapter…"
+                  : "Save game"}
               </button>
             </div>}
             {view === "library" && <div className="fb-actions">
@@ -2067,15 +2096,8 @@ export function App() {
                 <button type="submit" disabled={job || saving}>Add chapter</button>
                 <button type="button" onClick={() => setChapterDraft(undefined)}>Cancel</button>
               </form>}
-              {library?.study && <section className="fb-chapter-form" aria-label="Study chapters">
+              {library?.study && chesswizard && <section className="fb-chapter-form" aria-label="Repertoire builder">
                 <div className="fb-actions">
-                  <label className="fb-chapter-select">Chapter <select value={rows.some(row => row.id === ws.record?.id) ? ws.record?.id : ""}
-                    disabled={job} onChange={event => {if (event.target.value) void loadGame(event.target.value);}}>
-                    <option value="">Select a chapter</option>
-                    {rows.map(row => <option key={row.id} value={row.id}>{chapterName(row)}</option>)}
-                  </select></label>
-                </div>
-                {chesswizard && <div className="fb-actions">
                   {coachAvailable ? <>
                     {buildRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: buildRequest.current?.id})}>Stop build</button>
                       : <>
@@ -2090,7 +2112,7 @@ export function App() {
                   </> : <span className="fb-muted">Use Freechess Position Coach to build a repertoire here.</span>}
                   <span id="freechess-board-extension"/>
                   {buildStatus && <p role="status">{buildStatus}</p>}
-                </div>}
+                </div>
               </section>}
               <nav className="fb-tabs fb-board-tools" aria-label="Board tools">
                 <button className={inspector === "notation" ? "active" : ""} aria-pressed={inspector === "notation"}
@@ -2389,8 +2411,8 @@ export function App() {
                 <div className={`fb-preview-layout${previewId ? " has-preview" : ""}`}>
                   <div>
                     <ul className="fb-chapter-list">{rows.map(row => <li key={row.id}>
-                      <button className="fb-chapter-name" onClick={() => void loadGame(row.id, true)}>{chapterName(row)}</button>
-                      <button onClick={() => setPreviewId(row.id)} aria-label={`Preview ${chapterName(row)}`}>Preview</button>
+                      <button className="fb-chapter-name" onClick={() => void loadGame(row.id, true)}>{chapterName(row, "Untitled chapter")}</button>
+                      <button onClick={() => setPreviewId(row.id)} aria-label={`Preview ${chapterName(row, "Untitled chapter")}`}>Preview</button>
                     </li>)}</ul>
                     {queryPending ? <p className="fb-empty">Loading chapters…</p> : queryError ? <p className="fb-empty">{queryError}</p>
                       : !rows.length && <p className="fb-empty">Add a chapter from the board, or start with a new chapter.</p>}
@@ -2399,7 +2421,7 @@ export function App() {
                       <button disabled={queryPending || offset + 50 >= count} onClick={() => { prepareQuery(); setOffset(offset + 50); }}>Next →</button>
                     </div>}
                   </div>
-                  {previewId && <GamePreview key={previewId} client={db} id={previewId} boardStyle={boardStyle}
+                  {previewId && <GamePreview key={previewId} client={db} id={previewId} boardStyle={boardStyle} titleFallback="Untitled chapter"
                     onClose={() => setPreviewId("")} onOpen={node => void loadGame(previewId, true, { node })}/>}
                 </div>
               </section>}
@@ -2463,7 +2485,7 @@ export function App() {
                     const name = window.prompt(library.study ? "Study name" : "Database name", library.name);
                     if (name?.trim()) void db.request("rename", {db: library.id, name: name.trim()}).then(refresh).catch(handleError);
                   }}>{library?.study ? "Rename study" : "Rename database"}</button>
-                  {referenceDatabase && ws.record && <button disabled={job || saving} onClick={() => save(false, true)}>
+                  {referenceDatabase && ws.record && <button disabled={job || saving} onClick={() => save({ replaceReference: true })}>
                     Replace game in reference database
                   </button>}
                   <button disabled={job || !library} onClick={() => setDialog("duplicates")}>Review duplicates…</button>
@@ -2856,7 +2878,7 @@ export function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog}
+            aria-label={dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog === "saveChapter" ? "Save chapter" : dialog}
             className="fb-dialog"
           >
             <button
@@ -2866,6 +2888,23 @@ export function App() {
             >
               ×
             </button>
+            {dialog === "saveChapter" && chapterSave && <form className="fb-save-chapter" onSubmit={async event => {
+              event.preventDefault();
+              const name = title.trim();
+              if (!name) return;
+              if (await save({ copy: chapterSave.copy, name, studyId: chapterSave.study.id })) setDialog(null);
+            }}>
+              <h2>{chapterSave.copy ? "Save as new chapter" : "Save chapter"}</h2>
+              <p>This chapter will be stored in the <strong>{chapterSave.study.name}</strong> study in this browser.</p>
+              <label>Chapter name
+                <input autoFocus required maxLength={140} value={title} disabled={saving} onChange={event => setTitle(event.target.value)}/>
+              </label>
+              {error && <p role="alert">{error}</p>}
+              <div className="fb-actions">
+                <button type="button" disabled={saving} onClick={() => setDialog(null)}>Cancel</button>
+                <button className="primary" type="submit" disabled={saving || !title.trim()}>{saving ? "Saving…" : "Save chapter"}</button>
+              </div>
+            </form>}
             {dialog === "newCollection" && <form className="fb-create-collection" onSubmit={async event => {
               event.preventDefault();
               if (job || !title.trim()) return;

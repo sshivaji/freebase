@@ -1753,3 +1753,7 @@ tr:hover td {
   .fb-game-preview .fb-board-shell { max-width: 236px; }
   .fb-reference-games li button { flex-wrap: wrap; }
 }
+
+.fb-study-location { display: flex; align-items: baseline; gap: 7px; margin-bottom: 3px; color: var(--muted); font-size: 12px; }
+.fb-study-location .fb-link { padding: 2px 5px; min-width: 0; text-align: left; font-weight: 650; overflow-wrap: anywhere; }
+.fb-save-chapter label { margin-bottom: 14px; }
