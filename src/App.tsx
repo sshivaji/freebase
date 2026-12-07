@@ -97,6 +97,7 @@ export function App() {
   const exploreSource = useRef<"tree" | "book">("tree");
   const reportSource = useRef<"players" | "preparation">("players");
   const boardNav = useRef<HTMLButtonElement>(null);
+  const commandBar = useRef<HTMLElement>(null);
   const [recoverable, setRecoverable] = useState<Draft[]>([]);
   const [recoveryStatus, setRecoveryStatus] = useState("");
   const [editHistoryLimits, setEditHistoryLimits] = useState(savedEditHistoryLimits);
@@ -1532,7 +1533,11 @@ export function App() {
   };
   return (
     <div className="fb-app" onClick={(e) => {
-      (e.target as HTMLElement).closest("button")?.closest("details.fb-menu")?.removeAttribute("open");
+      if (!(e.target instanceof Element)) return;
+      e.target.closest("button")?.closest("details.fb-menu")?.removeAttribute("open");
+      for (const menu of commandBar.current?.querySelectorAll<HTMLDetailsElement>("details[open]") ?? []) {
+        if (!menu.contains(e.target)) menu.open = false;
+      }
     }}>
       <header className="fb-header">
         <a className="fb-brand" href={import.meta.env.BASE_URL}>
@@ -1552,6 +1557,151 @@ export function App() {
           <button onClick={() => setDialog("about")}>About & help</button>
         </div>
       </header>
+      <div className="fb-command-strip">
+        <nav className="fb-command-bar" ref={commandBar} aria-label="Workspace commands"
+          onKeyDown={event => {
+            if (event.key !== "Escape" || !(event.target instanceof Element)) return;
+            const menu = event.target.closest<HTMLDetailsElement>("details[open]");
+            if (!menu || menu.parentElement !== event.currentTarget) return;
+            event.preventDefault();
+            menu.open = false;
+            menu.querySelector("summary")?.focus();
+          }}>
+          <details className="fb-menu" name="workspace-command">
+            <summary>File</summary>
+            <div>
+              <button disabled={!active || job} onClick={startGame}>{library?.study ? "New chapter" : "New game"}</button>
+              <button disabled={job || loading} onClick={() => createCollection(true)}>New study</button>
+              <button disabled={job || loading} onClick={() => createCollection(false)}>New database</button>
+              <hr />
+              <button disabled={job || loading} onClick={() => filesRef.current?.click()}>Open database</button>
+              <button disabled={!active || job} onClick={() => editDialog("paste")}>Paste PGN</button>
+              {(["lichess", "chesscom"] as const).map(provider => <button key={provider}
+                disabled={job || loading} onClick={() => openDatabaseImport(provider)}>
+                Import from {gameSources[provider].label}
+              </button>)}
+              <button disabled={job || loading} onClick={openSamples}>Try sample games</button>
+              <hr />
+              {view === "library" && <button disabled={job || saving || !active} onClick={() => save()}>
+                {library?.study ? "Save chapter" : "Save game"}
+              </button>}
+              {!library?.study && <label className="fb-menu-setting">Save to
+                <select aria-label="Save to database" value={saveDestination?.id || ""} disabled={job || saving || !active} onChange={event => {
+                  if (event.target.value === "new") {
+                    event.target.closest("details")?.removeAttribute("open");
+                    createCollection(false, true);
+                  } else chooseWorkingDatabase(event.target.value);
+                }}>
+                  {!saveDestination && <option value="">Work</option>}
+                  {libraries.filter(item => !isReferenceDatabase(item)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  <option value="new">New database…</option>
+                </select>
+              </label>}
+              <button disabled={job || saving || !active} onClick={() => save(true)}>
+                {redirectsSave ? `Save a copy to ${saveDestinationName}` : library?.study ? "Save as new chapter" : "Save as new game"}
+              </button>
+              <button disabled={!active} onClick={() => exportGames("current")}>Export current PGN</button>
+              <button disabled={!active} onClick={() => exportGames("all")}>
+                Export {library?.study ? "study" : "database"} as PGN
+              </button>
+            </div>
+          </details>
+          <details className="fb-menu" name="workspace-command">
+            <summary>Game</summary>
+            <div>
+              <button disabled={!active || job} onClick={() => editDialog("fen")}>Set position</button>
+              <button disabled={!active || job} onClick={() => { cancelStartupResume(); setDialog("headers"); }}>Edit game information</button>
+              <button disabled={!active || job || !!play || !node.children.length} onClick={() => setDialog("training")}>Practice game</button>
+              <button disabled={!active || job || saving || !libraries.some(item => item.study)} onClick={() => {
+                copyToStudy();
+                switchView("board");
+              }}>Add to study…</button>
+              <hr />
+              <button disabled={!active || job || copying} onClick={() => copyGames("current")}>Copy game</button>
+              <button disabled={copying || !ws.current} onClick={() => copyGames("line")}>Copy previous moves</button>
+              <button onClick={() => {
+                void navigator.clipboard.writeText(node.fen).then(() => setNotice("Position copied as FEN.")).catch(handleError);
+              }}>Copy FEN</button>
+              <button onClick={() => download(new Blob([positionEpd(ws.tree, ws.current)], { type: "text/plain" }), "position.epd")}>Export position as EPD</button>
+              <button onClick={() => setDialog("print")}>Print game / Export diagram…</button>
+            </div>
+          </details>
+          <details className="fb-menu" name="workspace-command">
+            <summary>View</summary>
+            <div>
+              <button onClick={() => { setPanel("engine"); switchView("board"); }}>Engine</button>
+              <button onClick={() => { setPanel(exploreSource.current); switchView("board"); }}>Explore</button>
+              <button onClick={() => { setPanel(reportSource.current); switchView("board"); }}>Reports</button>
+              <button aria-pressed={pinEngine} onClick={() => setPinEngine(!pinEngine)}>{pinEngine ? "Unpin engine" : "Pin engine"}</button>
+              <button aria-controls="workspace-games" aria-pressed={gameList}
+                onClick={() => setGameList(!gameList)}>{gameList ? "Hide game list on Board" : "Show game list on Board"}</button>
+              <hr />
+              <button onClick={() => setOrientation(current => current === "white" ? "black" : "white")}>Flip board</button>
+              <label className="fb-menu-setting">Replay interval
+                <select aria-label="Replay interval" value={replaySeconds} onChange={(event) => {
+                  const value = Number(event.target.value);
+                  setReplaySeconds(value);
+                  try { localStorage.setItem("freebase.replaySeconds", String(value)); } catch { /* Optional preference. */ }
+                }}>
+                  {[0.5, 1, 2, 3, 5].map((n) => <option key={n} value={n}>{n} s</option>)}
+                </select>
+              </label>
+              <label className="fb-menu-setting"><input type="checkbox" checked={wheelReplay} onChange={(event) => {
+                setWheelReplay(event.target.checked);
+                try { localStorage.setItem("freebase.wheelReplay", String(event.target.checked)); } catch { /* Optional preference. */ }
+              }} />Mouse wheel replays moves</label>
+            </div>
+          </details>
+          <details className="fb-menu" name="workspace-command">
+            <summary>Database</summary>
+            <div>
+              <button disabled={!active} onClick={() => {
+                setFilter({ ...search, position: node.fen });
+                switchView("library");
+              }}>Find games with this position</button>
+              {!!recentGames[active]?.length && <label className="fb-menu-setting">Recent games
+                <select aria-label="Recent games" value="" onChange={event => {
+                  if (!event.target.value) return;
+                  event.target.closest("details")?.removeAttribute("open");
+                  void loadGame(event.target.value, true);
+                }}>
+                  <option value="">Choose a game</option>
+                  {recentGames[active].map(game => <option key={game.id} value={game.id}>{game.label}</option>)}
+                </select>
+              </label>}
+              <button disabled={!count} onClick={() => void navigateGame("first")}>First game in results</button>
+              <button disabled={!count} onClick={() => void navigateGame("last")}>Last game in results</button>
+              <button disabled={!count} onClick={() => void navigateGame("random")}>Random game in results</button>
+              <button disabled={!count || !!openingGame} onClick={() => { setJumpGame("1"); setDialog("jumpGame"); }}>Go to game number…</button>
+              <hr />
+              <button disabled={job || !library} onClick={() => {
+                if (!library) return;
+                const name = window.prompt(library.study ? "Study name" : "Database name", library.name);
+                if (name?.trim()) void db.request("rename", {db: library.id, name: name.trim()}).then(refresh).catch(handleError);
+              }}>{library?.study ? "Rename study" : "Rename database"}</button>
+              {referenceDatabase && ws.record && <button disabled={job || saving} onClick={() => save(false, true)}>
+                Replace game in reference database
+              </button>}
+              <button disabled={job || !library} onClick={rebuildPositionIndex}>Rebuild position index</button>
+              <button disabled={job || !library} onClick={() => setDialog("duplicates")}>Review duplicates…</button>
+              <button disabled={job || !library} onClick={() => setDialog("trash")}>Trash…</button>
+            </div>
+          </details>
+          <label className="fb-active-collection">
+            <span>{library?.study ? "Study" : "Database"}</span>
+            <select aria-label="Active collection" value={active} title={library?.name}
+              disabled={loading || job || saving} onChange={event => changeDb(event.target.value)}>
+              {!active && <option value="">Opening…</option>}
+              {[false, true].map(study => {
+                const group = libraries.filter(item => !!item.study === study);
+                return group.length > 0 && <optgroup key={String(study)} label={study ? "Studies" : "Databases"}>
+                  {group.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </optgroup>;
+              })}
+            </select>
+          </label>
+        </nav>
+      </div>
       <div className="fb-shell" data-view={view}>
         <aside className="fb-library" aria-label="Collections" hidden={view !== "library"}>
           {([false, true] as const).map(study => <section className="fb-collection-group" key={String(study)}>
@@ -1604,126 +1754,19 @@ export function App() {
               void openFiles([...(event.target.files || [])]);
               event.target.value = "";
             }}/>
-          <div className="fb-toolbar">
+          {view === "board" && <div className="fb-toolbar">
             <div className="fb-workspace-heading">
-              <h1>{view === "library" ? library?.name || "Library" : positionTitle}</h1>
-              {view === "board" && library && <span className="fb-muted">{library.study ? library.name : saveDestination ? `Save to ${saveDestination.name}` : ""}</span>}
+              <h1>{positionTitle}</h1>
+              {redirectsSave && saveDestination && <span className="fb-muted">Save to {saveDestination.name}</span>}
             </div>
             <div className="fb-actions">
-              <details className="fb-menu">
-                <summary>New</summary>
-                <div>
-                  <button disabled={!active || job} onClick={startGame}>{library?.study ? "New chapter" : "New game"}</button>
-                  <button disabled={!active || job} onClick={() => editDialog("fen")}>Set position</button>
-                  <button disabled={job || loading} onClick={() => createCollection(true)}>New study</button>
-                  <button disabled={job || loading} onClick={() => createCollection(false)}>New database</button>
-                </div>
-              </details>
-              <details className="fb-menu">
-                <summary>Import</summary>
-                <div>
-                  <button disabled={job || loading} onClick={() => filesRef.current?.click()}>Open database</button>
-                  <button disabled={!active || job} onClick={() => editDialog("paste")}>Paste PGN</button>
-                  {(["lichess", "chesscom"] as const).map(provider => <button key={provider}
-                    disabled={job || loading} onClick={() => openDatabaseImport(provider)}>
-                    Import from {gameSources[provider].label}
-                  </button>)}
-                  <button disabled={job || loading} onClick={openSamples}>Try sample games</button>
-                </div>
-              </details>
-              {view === "board" && <>
-                {!library?.study && libraries.some(item => item.study) && <button disabled={job || saving} onClick={copyToStudy}>Add to study…</button>}
-                <button className="primary" disabled={job || saving || !active} onClick={() => save()}>
-                  {saving ? "Saving…" : library?.study ? "Save chapter" : "Save game"}{ws.dirty ? " •" : ""}
-                </button>
-              </>}
-              <details className="fb-menu">
-                <summary>More</summary>
-                <div>
-                  {view === "board" && <button aria-pressed={gameList} aria-controls="workspace-games"
-                    onClick={() => setGameList(!gameList)}>{gameList ? "Hide game list" : "Show game list"}</button>}
-                  <button disabled={job || copying} onClick={() => copyGames("current")}>Copy game</button>
-                  {library?.study && <button disabled={job || saving} onClick={copyToStudy}>Add to study…</button>}
-                  {!library?.study && <label className="fb-menu-setting">Save to
-                    <select aria-label="Save to database" value={saveDestination?.id || ""} disabled={job || saving || !active} onChange={event => {
-                      if (event.target.value === "new") {
-                        event.target.closest("details")?.removeAttribute("open");
-                        createCollection(false, true);
-                      } else chooseWorkingDatabase(event.target.value);
-                    }}>
-                      {!saveDestination && <option value="">Work</option>}
-                      {libraries.filter(item => !isReferenceDatabase(item)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      <option value="new">New database…</option>
-                    </select>
-                  </label>}
-                  <button disabled={!count} onClick={() => void navigateGame("first")}>First game in results</button>
-                  <button disabled={!count} onClick={() => void navigateGame("last")}>Last game in results</button>
-                  <button disabled={!count} onClick={() => void navigateGame("random")}>Random game in results</button>
-                  <button disabled={!count || !!openingGame} onClick={() => { setJumpGame("1"); setDialog("jumpGame"); }}>Go to game number…</button>
-                  <button disabled={job || saving} onClick={() => save(true)}>
-                    {redirectsSave ? `Save a copy to ${saveDestinationName}` : "Save as new game"}
-                  </button>
-                  {referenceDatabase && ws.record && <button disabled={job || saving} onClick={() => save(false, true)}>
-                    Replace game in reference database
-                  </button>}
-                  <button onClick={() => setDialog("headers")}>
-                    Edit game information
-                  </button>
-                  <button onClick={() => exportGames("current")}>
-                    Export current game
-                  </button>
-                  <button disabled={copying || !ws.current} onClick={() => copyGames("line")}>Copy previous moves</button>
-                  <button onClick={() => setDialog("print")}>Print game / Export diagram…</button>
-                  <button onClick={() => download(new Blob([positionEpd(ws.tree, ws.current)], { type: "text/plain" }), "position.epd")}>Export position as EPD</button>
-                  <label className="fb-menu-setting">Replay interval
-                    <select aria-label="Replay interval" value={replaySeconds} onChange={(event) => {
-                      const value = Number(event.target.value);
-                      setReplaySeconds(value);
-                      try { localStorage.setItem("freebase.replaySeconds", String(value)); } catch { /* Optional preference. */ }
-                    }}>
-                      {[0.5, 1, 2, 3, 5].map((n) => <option key={n} value={n}>{n} s</option>)}
-                    </select>
-                  </label>
-                  <label className="fb-menu-setting"><input type="checkbox" checked={wheelReplay} onChange={(event) => {
-                    setWheelReplay(event.target.checked);
-                    try { localStorage.setItem("freebase.wheelReplay", String(event.target.checked)); } catch { /* Optional preference. */ }
-                  }} />Mouse wheel replays moves</label>
-                  <button
-                    onClick={() => {
-                      void navigator.clipboard
-                        .writeText(node.fen)
-                        .then(() => setNotice("Position copied as FEN."))
-                        .catch(handleError);
-                    }}
-                  >
-                    Copy FEN
-                  </button>
-                  <button
-                    disabled={job}
-                    onClick={() => {
-                      const name = window.prompt(
-                        "Database name",
-                        library?.name,
-                      );
-                      if (name)
-                        db.request("rename", { db: active, name })
-                          .then(refresh)
-                          .catch(handleError);
-                    }}
-                  >
-                    Rename database
-                  </button>
-                  <button
-                    disabled={job}
-                    onClick={() => setDialog("duplicates")}
-                  >
-                    Review duplicates…
-                  </button>
-                  <button disabled={job || !library} onClick={() => setDialog("trash")}>Trash…</button>
-                </div>
-              </details>
+              {!library?.study && libraries.some(item => item.study) &&
+                <button disabled={job || saving} onClick={copyToStudy}>Add to study…</button>}
+              <button className="primary" disabled={job || saving || !active} onClick={() => save()}>
+                {saving ? "Saving…" : library?.study ? "Save chapter" : "Save game"}{ws.dirty ? " •" : ""}
+              </button>
             </div>
-          </div>
+          </div>}
           {recoverable.filter((d) => d.db === active).map((draft) => <div className="fb-recovery" key={draft.id}>
             <span>Unsaved analysis · {draft.label} · {new Date(draft.updated).toLocaleString()}</span>
             <button disabled={job} onClick={() => void restoreDraft(draft)}>Restore analysis</button>
@@ -1849,7 +1892,7 @@ export function App() {
                   {ws.current ? <FigurineMove san={moveLabel(ws.tree, ws.current)} /> : "Starting position"}
                 </span>
                 <button aria-label={autoplay ? "Pause replay" : "Auto replay"} aria-pressed={autoplay}
-                  title={autoplay ? "Pause replay" : `Auto replay · ${replaySeconds} seconds per move (change in More)`}
+                  title={autoplay ? "Pause replay" : `Auto replay · ${replaySeconds} seconds per move (change in View)`}
                   disabled={!autoplay && (!node.children.length || !!play || job || !!openingGame)}
                   onClick={() => setAutoplay((playing) => !playing)}>{autoplay ? "Ⅱ" : "▷"}</button>
                 <button aria-label="Next move" disabled={!!openingGame || !node.children.length} onClick={next}>
@@ -1942,21 +1985,6 @@ export function App() {
                   <div className="fb-game-controls">
                     <button disabled={!count || !!openingGame} title="Previous game in current results" aria-label="Previous game" onClick={() => void navigateGame("previous")}>↑</button>
                     <button disabled={!count || !!openingGame} title="Next game in current results" aria-label="Next game" onClick={() => void navigateGame("next")}>↓</button>
-                    <details className="fb-menu">
-                      <summary>Game</summary>
-                      <div>
-                        <select aria-label="Recent games" value="" onChange={event => {
-                          if (!event.target.value) return;
-                          event.target.closest("details")?.removeAttribute("open");
-                          void loadGame(event.target.value);
-                        }}>
-                          <option value="">Recent games</option>
-                          {(recentGames[active] || []).map(g => <option key={g.id} value={g.id}>{g.label}</option>)}
-                        </select>
-                        <button disabled={job} onClick={() => { cancelStartupResume(); setDialog("headers"); }}>Edit info</button>
-                        <button disabled={job || !!play || !node.children.length} onClick={() => setDialog("training")}>Practice game</button>
-                      </div>
-                    </details>
                   </div>
                 </div>
                 {resumeStorageMessage && <small aria-live="polite">{resumeStorageMessage}</small>}
