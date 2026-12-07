@@ -1558,3 +1558,97 @@ tr:hover td {
 .fb-chapter-select { display: flex; align-items: center; gap: 6px; }
 .fb-chapter-select select { max-width: min(45vw, 300px); }
 .fb-new-study { margin: 0 0 6px 0; }
+
+/* Board and Library share one editor and one result set. */
+.fb-workspace-nav {
+  display: flex;
+  gap: 4px;
+}
+
+.fb-workspace-nav button {
+  background: transparent;
+  border-color: transparent;
+  color: #aabfb6;
+  font-weight: 600;
+}
+
+.fb-workspace-nav button:hover,
+.fb-workspace-nav button[aria-current="page"] {
+  background: #324c48;
+  border-color: #49665d;
+  color: #fff;
+}
+
+.fb-shell[data-view="board"] { grid-template-columns: minmax(0, 1fr); }
+.fb-shell[data-view="board"] > .fb-workspace { width: 100%; max-width: 1310px; margin: 0 auto; }
+.fb-library[hidden], .fb-study[hidden] { display: none; }
+
+.fb-workspace-heading { min-width: 0; flex: 1 1 190px; }
+.fb-workspace-heading h1 { margin: 0; font-size: clamp(20px, 2.3vw, 29px); line-height: 1.18; overflow-wrap: anywhere; letter-spacing: -.03em; }
+.fb-workspace-heading > span { display: block; margin-top: 4px; }
+.fb-toolbar { padding: 16px 0; align-items: center; }
+.fb-toolbar details[open] > summary { background: #e3ece5; }
+.fb-toolbar .fb-menu-setting select { max-width: 250px; }
+.fb-shell[data-view="board"] .fb-study {
+  grid-template-columns: minmax(0, 1.16fr) minmax(320px, 1fr);
+  gap: clamp(14px, 2.35vw, 30px);
+}
+.fb-analysis-column { padding-top: 0; }
+.fb-game .fb-section-head { padding-block: 12px; }
+.fb-game .fb-section-head h2 { margin: 0; font-size: 14px; }
+.fb-game, .fb-inspector { overflow: visible; }
+.fb-game .fb-annotation-tools { border-radius: 0 0 9px 9px; }
+.fb-chapter-form .fb-menu > div { left: 0; right: auto; }
+
+.fb-inspector .fb-tabs { padding-inline: 12px; gap: 12px; }
+.fb-inspector .fb-tabs .fb-pin-engine { margin-left: auto; }
+.fb-inspector .fb-tabs .fb-pin-engine[aria-pressed="true"] { color: var(--accent); }
+.fb-inspector-source { display: flex; margin: 12px 16px 0; }
+.fb-inspector-source label { flex-direction: row; align-items: center; }
+.fb-inspector-source select { max-width: 100%; }
+
+.fb-collection-group + .fb-collection-group { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.fb-library-title { padding-bottom: 3px; gap: 10px; }
+.fb-library-title h2 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .09em; }
+.fb-collection-group .fb-db { padding: 8px; }
+.fb-shell[data-view="library"] .fb-games { margin-top: 0; }
+.fb-shell[data-view="library"] .fb-game-table { max-height: max(270px, calc(100dvh - 276px)); }
+.fb-create-collection label { margin: 0 0 12px; }
+
+@media (min-width: 980px) {
+  .fb-shell[data-view="board"] .fb-study {
+    grid-template-columns: minmax(0, min(54%, max(385px, calc(100dvh - 230px)))) minmax(320px, 1fr);
+  }
+}
+
+@media (max-width: 920px) {
+  .fb-header { gap: 18px; padding-inline: 16px; }
+  .fb-header-right { gap: 7px; }
+}
+
+@media (max-width: 800px) {
+  .fb-library:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; align-items: start; }
+  .fb-library .fb-library-title { display: flex; }
+  .fb-collection-group + .fb-collection-group { padding-top: 0; margin-top: 0; border-top: 0; }
+  .fb-collection-group .fb-db { white-space: normal; }
+  .fb-library .fb-twic { margin: 0; }
+}
+
+@media (max-width: 680px) {
+  .fb-shell[data-view="board"] .fb-study { display: flex; flex-direction: column; }
+  .fb-shell[data-view="board"] .fb-study[hidden] { display: none; }
+  .fb-board-column { width: 100%; max-width: 515px; margin: 0 auto; }
+  .fb-analysis-column { width: 100%; }
+  .fb-header { flex-wrap: wrap; height: auto; min-height: 60px; gap: 2px 10px; padding: 8px 12px; }
+  .fb-header-right { gap: 5px; order: 1; }
+  .fb-workspace-nav { flex-basis: 100%; order: 2; }
+  .fb-workspace-nav button { flex: 1; }
+  .fb-brand { gap: 5px; font-size: 18px; }
+  .fb-brand-mark { font-size: 24px; }
+  .fb-header-right button { padding-inline: 6px; font-size: 11px; }
+  .fb-toolbar { padding-block: 10px; gap: 8px; }
+  .fb-workspace-heading { flex-basis: 100%; }
+  .fb-toolbar > .fb-actions { row-gap: 6px; }
+  .fb-toolbar .fb-menu > div { left: 0; right: auto; }
+  .fb-toolbar .fb-menu:last-child > div { left: auto; right: 0; }
+}
