@@ -20,6 +20,6 @@ export default defineConfig({
     },
   }],
   build: { target: "es2022" },
-  // Build output remains static. The local launcher alone downloads personal
-  // TWIC copies, whose upstream does not allow cross-origin browser fetching.
+  // Build output remains static. VITE_FREEBASE_HOSTED_TWIC selects the
+  // optional same-origin issue catalog and download service in deploy/.
 });

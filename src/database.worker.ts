@@ -3,6 +3,7 @@ import { maintenanceConflict, trashEntry, trashSummary, type TrashEntry, type Ma
 import { duplicateBucket, duplicateIdentity, canonicalDuplicate, previewDuplicateMerge, type DuplicateMember, type DuplicateGroup, type DuplicateScan } from "./duplicates";
 import { checkDatabaseWrite } from "./database-policy";
 import { validateTwicManifest, type TwicManifest } from "./twic-manifest";
+import { validLumbrasRelease, type LumbrasRelease } from "./lumbras-release";
 import { changePgnHeader, validateHeaderChange, type HeaderEditRequest, type HeaderEditResult } from "./header-edit";
 import { Statistics } from "./statistics";
 import { PlayerLookup } from "./player-lookup";
@@ -1023,6 +1024,32 @@ async function editHeaders(id: number, args: HeaderEditRequest): Promise<HeaderE
 }
 async function execute(id: number, op: string, args: any): Promise<unknown> {
   const db = await open();
+  if (op === "importLumbras") {
+    const release = args.release as LumbrasRelease;
+    const file = args.file as File;
+    if (!validLumbrasRelease(release) || !(file instanceof File) || !file.size ||
+        ![ `LumbrasGigabase_OTB_${release.year}.pgn`, `LumbrasGigabase_OTB_${release.year}_partial_release.pgn` ].includes(file.name))
+      throw new Error("Invalid Lumbra OTB release.");
+    const libraryId = `lumbras-otb-${release.year}`;
+    let library = await bulk.library(libraryId);
+    if (library && library.lumbras?.year !== release.year) throw new Error("The Lumbra database identifier is already in use.");
+    if (library?.lumbras?.sha256 === release.sha256) return { library, cancelled: false, rejectedCount: 0 };
+    if (!library) {
+      const tx = db.transaction("libraries", "readwrite"), completion = done(tx);
+      tx.objectStore("libraries").add({ id: libraryId, name: `Lumbra OTB ${release.year}`, created: Date.now(),
+        count: 0, nextOrder: 0, readOnly: true, lumbras: { year: release.year } } satisfies Library);
+      await completion;
+    }
+    const result = await bulk.import(id, { db: libraryId, files: [file], skipDuplicates: true });
+    if (result.cancelled) return { ...result, library: await bulk.library(libraryId) };
+    if (!result.imported && !result.skipped) throw new Error("No games could be imported from this Lumbra release.");
+    const tx = db.transaction("libraries", "readwrite"), completion = done(tx), store = tx.objectStore("libraries");
+    const current: Library = await req(store.get(libraryId));
+    const completed = { ...current, lumbras: release };
+    store.put(completed);
+    await completion;
+    return { ...result, library: completed };
+  }
   if (op === "importTwic") {
     const manifest = validateTwicManifest(args.manifest as TwicManifest);
     // This operation has no arbitrary destination: it can only populate/resume
@@ -1454,7 +1481,7 @@ ctx.onmessage = (e) => {
     }
   };
   if (
-    ["import", "importTwic", "create", "save", "deleteGames", "deleteDatabase", "rename", "reindex", "editHeaders", "restoreTrash", "purgeTrash", "mergeDuplicates"].includes(
+    ["import", "importTwic", "importLumbras", "create", "save", "deleteGames", "deleteDatabase", "rename", "reindex", "editHeaders", "restoreTrash", "purgeTrash", "mergeDuplicates"].includes(
       op,
     )
   )

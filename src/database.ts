@@ -15,7 +15,7 @@ const writes = new Set([
   "reindex",
   "editHeaders",
   "importTwic",
-  "importReferencePack",
+  "importLumbras",
   "restoreTrash",
   "purgeTrash",
   "mergeDuplicates",

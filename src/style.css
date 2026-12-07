@@ -1669,6 +1669,7 @@ tr:hover td {
 .fb-sidebar-libraries { margin: 25px 0 12px; padding-top: 16px; border-top: 1px solid #42534a; }
 .fb-sidebar-label { padding: 0 10px 7px; color: #b8c6b9; font-size: 11px; font-weight: 650; }
 .fb-sidebar-link { font-size: 13px; }
+.fb-sidebar a.fb-sidebar-link { border: 1px solid transparent; text-decoration: none; }
 .fb-saved-db { padding-left: 19px; gap: 6px; }
 .fb-saved-db span { overflow: hidden; text-overflow: ellipsis; }
 .fb-saved-db small { margin-left: auto; color: #b6c4b5; flex-shrink: 0; }

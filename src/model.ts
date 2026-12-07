@@ -26,6 +26,7 @@ export interface Library {
   readOnly?: boolean;
   study?: boolean;
   referencePack?: { id: string; complete: boolean };
+  lumbras?: { year: number; sha256?: string; published?: string };
   twic?: { issue: number; sha256: string; published: string; complete: boolean; rejected: number };
 }
 export interface GameRecord {

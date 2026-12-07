@@ -1,13 +1,12 @@
-// Local-launcher download only. TWIC data is never included in the static build.
+// Official TWIC downloads. The local launcher keeps a private copy on disk.
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { MAX_TWIC_BYTES, TWIC_SOURCE, validateTwicManifest, type TwicManifest } from '../src/twic-manifest';
+import { MAX_TWIC_BYTES, MAX_TWIC_ZIP_BYTES, TWIC_SOURCE, validateTwicManifest, type TwicManifest } from '../src/twic-manifest';
 
-const MAX_ZIP_BYTES = 30 * 1024 * 1024;
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
-export function latestTwic(html: string) {
+export function twicIssues(html: string) {
   const issues = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].flatMap(row => {
     const cells = [...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>m[1].trim());
     const issue = Number(cells[0]), published = cells[1], games = Number(cells[5]?.replaceAll(',', ''));
@@ -15,10 +14,10 @@ export function latestTwic(html: string) {
         !Number.isSafeInteger(games) || games < 1 || !cells[3]?.includes(`/zips/twic${issue}g.zip`)) return [];
     return [{issue, published, games}];
   });
-  const latest = issues.sort((a,b)=>b.issue-a.issue)[0];
-  if (!latest) throw new Error('TWIC did not publish recognizable download information.');
-  return latest;
+  if (!issues.length) throw new Error('TWIC did not publish recognizable download information.');
+  return issues.sort((a,b)=>b.issue-a.issue);
 }
+export function latestTwic(html: string) { return twicIssues(html)[0]; }
 const crcTable = Uint32Array.from({length:256}, (_,i)=> {
   let c=i; for(let n=0;n<8;n++) c=c&1 ? 0xedb88320^(c>>>1) : c>>>1; return c>>>0;
 });
@@ -28,7 +27,7 @@ export function crc32(bytes: Uint8Array) {
 // ZIP central directory per PKWARE APPNOTE. Only the expected PGN is read into
 // memory: no archive paths are extracted to disk, and sizes/CRC are checked.
 export function unpackTwic(zip: Buffer, issue: number): Buffer {
-  if (zip.length > MAX_ZIP_BYTES) throw new Error('TWIC archive is too large.');
+  if (zip.length > MAX_TWIC_ZIP_BYTES) throw new Error('TWIC archive is too large.');
   let end=-1;
   for(let i=zip.length-22;i>=Math.max(0,zip.length-65557);i--) {
     if(zip.readUInt32LE(i)===0x06054b50 && i+22+zip.readUInt16LE(i+20)===zip.length) {end=i;break;}
@@ -46,7 +45,7 @@ export function unpackTwic(zip: Buffer, issue: number): Buffer {
     if(next>end) throw new Error('Invalid TWIC ZIP entry.');
     const name=zip.subarray(pos+46,pos+46+nameSize).toString('utf8');
     if(name===`twic${issue}.pgn`) {
-      if(result || (flags&1) || ![0,8].includes(method) || size<1 || size>MAX_TWIC_BYTES || compressed>MAX_ZIP_BYTES ||
+      if(result || (flags&1) || ![0,8].includes(method) || size<1 || size>MAX_TWIC_BYTES || compressed>MAX_TWIC_ZIP_BYTES ||
          offset+30>pos || zip.readUInt32LE(offset)!==0x04034b50 || zip.readUInt16LE(offset+8)!==method)
         throw new Error('Unsupported TWIC ZIP entry.');
       const start=offset+30+zip.readUInt16LE(offset+26)+zip.readUInt16LE(offset+28);
@@ -61,7 +60,7 @@ export function unpackTwic(zip: Buffer, issue: number): Buffer {
   return result;
 }
 async function boundedDownload(url: string, limit: number, fetcher: typeof fetch) {
-  const response=await fetcher(url, {signal:AbortSignal.timeout(45000), credentials:'omit'});
+  const response=await fetcher(url, {signal:AbortSignal.timeout(45000), credentials:'omit', redirect:'error'});
   if(!response.ok || !response.body) throw new Error(`TWIC download failed (${response.status}).`);
   if(Number(response.headers.get('content-length'))>limit) { await response.body.cancel(); throw new Error('TWIC download is too large.'); }
   const reader=response.body.getReader(), parts:Buffer[]=[]; let size=0;
@@ -74,6 +73,12 @@ async function boundedDownload(url: string, limit: number, fetcher: typeof fetch
   } catch(error) { await reader.cancel().catch(()=>{}); throw error; }
   finally {reader.releaseLock();}
   return Buffer.concat(parts);
+}
+export async function fetchTwicIssues(fetcher = fetch) {
+  return twicIssues((await boundedDownload(TWIC_SOURCE, 2 * 1024 * 1024, fetcher)).toString('utf8'));
+}
+export function fetchTwicZip(issue: number, fetcher = fetch) {
+  return boundedDownload(`https://theweekinchess.com/zips/twic${issue}g.zip`, MAX_TWIC_ZIP_BYTES, fetcher);
 }
 const hash=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 async function atomicFile(path:string, bytes:string|Buffer) {
@@ -98,13 +103,13 @@ export class TwicSource {
     const cached=await this.cached();
     if(cached && this.now()-cached.checkedAt>=0 && this.now()-cached.checkedAt<CHECK_INTERVAL) return cached;
     try {
-      const latest=latestTwic((await boundedDownload(TWIC_SOURCE,2*1024*1024,this.fetcher)).toString('utf8'));
+      const [latest]=await fetchTwicIssues(this.fetcher);
       if(cached && latest.issue<cached.issue) throw new Error('TWIC returned an older issue than the saved copy.');
       await mkdir(this.directory,{recursive:true});
       let info:TwicManifest;
       if(cached?.issue===latest.issue) info={...cached,checkedAt:this.now(),stale:false};
       else {
-        const zip=await boundedDownload(`https://theweekinchess.com/zips/twic${latest.issue}g.zip`,MAX_ZIP_BYTES,this.fetcher);
+        const zip=await fetchTwicZip(latest.issue,this.fetcher);
         const pgn=unpackTwic(zip,latest.issue);
         info={format:1,...latest,file:`twic${latest.issue}.pgn`,bytes:pgn.length,sha256:hash(pgn),source:TWIC_SOURCE,checkedAt:this.now()};
         await atomicFile(join(this.directory,info.file),pgn);

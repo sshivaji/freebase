@@ -28,8 +28,8 @@ import { CandidateMove } from "./EngineMove";
 import { DatabaseClient, type Progress } from "./database";
 import { isReferenceDatabase, workingDatabase } from "./database-policy";
 import { TwicDownload, disableTwicDownload } from "./TwicDownload";
-import { existingLibrary, LUMBRAS_PGN, sharedLibrary } from "./existing-library";
-import { LumbrasDownload } from "./LumbrasDownload";
+import { existingLibrary, sharedLibrary } from "./existing-library";
+import { LumbrasDownload, disableLumbrasDownload, lumbrasImportLock } from "./LumbrasDownload";
 import { BrowserEngine, ENGINES, engineName, type EngineMode } from "./engine";
 import { analyzeGame, analysisMoves, type AnalysisOptions } from "./analysis";
 import { insertEngineLine, insertEngineMove } from "./engine-line";
@@ -354,7 +354,8 @@ export function App() {
   const databases = libraries.filter(item => !item.study);
   const sidebarDatabases = [...databases].sort((a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)));
   const installedLumbras = databases.find(item => item.referencePack?.id === "lumbras-masters-history" && item.referencePack.complete);
-  const lumbras = installedLumbras ?? databases.find(item => item.count > 0 && !item.referencePack && /lumbra/i.test(item.name));
+  const lumbras = databases.filter(item => item.lumbras?.sha256).sort((a, b) => b.lumbras!.year - a.lumbras!.year)[0]
+    ?? installedLumbras ?? databases.find(item => item.count > 0 && !item.referencePack && !item.lumbras && /lumbra/i.test(item.name));
   const studies = libraries.filter(item => item.study);
   const reportLibrary = databases.find(item => item.id === active) || databases[0];
   const shownStudies = studies.filter(study => repertoireSide === "all" || repertoireSides[study.id] === repertoireSide);
@@ -752,7 +753,11 @@ export function App() {
     setNotice("");
     setProgress({ message: `Deleting “${library.name}”…` });
     try {
-      await db.request("deleteDatabase", { db: library.id });
+      const remove = () => db.request("deleteDatabase", { db: library.id });
+      if (library.lumbras && navigator.locks) {
+        disableLumbrasDownload();
+        await navigator.locks.request(lumbrasImportLock, remove);
+      } else await remove();
       if (library.twic) disableTwicDownload();
       let remaining = await db.request<Library[]>("libraries");
       if (!remaining.length)
@@ -1842,6 +1847,7 @@ export function App() {
           </div>
           <div className="fb-sidebar-footer">
             <OfflineSetup/>
+            <a className="fb-sidebar-link" href="https://github.com/sshivaji/freebase" target="_blank" rel="noreferrer">GitHub</a>
             <button className="fb-sidebar-link" onClick={() => { setMobileMenu(false); setDialog("about"); }}>About & help</button>
           </div>
         </aside>
@@ -2473,13 +2479,8 @@ export function App() {
             </section>
             <section className="fb-database-source" aria-label="Lumbra’s Gigabase">
               <h2>Lumbra’s Gigabase</h2>
-              {sharedLibrary && <p>Install a curated collection of masters and historical games.</p>}
-              {lumbras && <div className="fb-actions"><button className={installedLumbras ? "primary" : undefined}
-                onClick={() => openCollection(lumbras.id, "library")}>Open {lumbras.name}</button></div>}
-              {sharedLibrary && !installedLumbras && <LumbrasDownload client={db} library={sharedLibrary}
-                onInstalled={() => void refresh().catch(handleError)} />}
-              <p>Download a PGN archive from Lumbra. Extract the .7z archive, then drop the PGN above.</p>
-              <a href={LUMBRAS_PGN} target="_blank" rel="noreferrer">Lumbra’s PGN downloads</a>
+              <LumbrasDownload ready={!loading} library={lumbras} onChange={() => void refresh().catch(handleError)}
+                onOpen={id => openCollection(id, "library")} />
             </section>
             <section className="fb-database-source" aria-label="Online accounts">
               <h2>Online accounts</h2>
@@ -3332,7 +3333,8 @@ export function App() {
             {dialog === "about" && (
               <>
                 <h2>A chess workbench of your own.</h2>
-                <p><a href={import.meta.env.BASE_URL + "start/index.html"} target="_blank" rel="noreferrer">Getting started and screenshots</a></p>
+                <p><a href={import.meta.env.BASE_URL + "start/index.html"} target="_blank" rel="noreferrer">Getting started and screenshots</a>
+                  {" · "}<a href="https://github.com/sshivaji/freebase" target="_blank" rel="noreferrer">GitHub</a></p>
                 {chesswizard && <p>
                   <a href="/free/source/index.html">Source for this release</a>
                   {" · "}<a href="/free/legacy.html">Previous workspace</a>
