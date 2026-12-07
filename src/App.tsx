@@ -2424,7 +2424,7 @@ export function App() {
                 onClick={() => openCollection(lumbras.id, "library")}>Open {lumbras.name}</button></div>}
               {sharedLibrary && !installedLumbras && <LumbrasDownload client={db} library={sharedLibrary}
                 onInstalled={() => void refresh().catch(handleError)} />}
-              <p>For other collections, download a PGN archive from Lumbra. Extract the .7z archive, then drop the PGN above.</p>
+              <p>Download a PGN archive from Lumbra. Extract the .7z archive, then drop the PGN above.</p>
               <a href={LUMBRAS_PGN} target="_blank" rel="noreferrer">Lumbra’s PGN downloads</a>
             </section>
             <section className="fb-database-source" aria-label="Online accounts">

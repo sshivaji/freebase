@@ -6,6 +6,14 @@ Freebase is a GPL-licensed browser chess database and analysis workbench. Open a
 
 This UCI edition starts from the standalone Freebase codebase before the human-model engines were added. It includes later fixes for streamed PGN annotations, repeated WASM database searches, and engine move previews. The source archive for the deployed ChessWizard build is available separately on the [ChessWizard source page](https://chesswizard.org/free/source/).
 
+## Preview
+
+![Annotated game and three Stockfish lines on the default Walnut & Ivory board](public/start/screenshots/analysis.png)
+
+![Opening explorer showing move frequencies and results from a local database](public/start/screenshots/database-tree.png)
+
+![Get databases with a file drop zone, TWIC and Lumbra downloads, and online account imports](public/start/screenshots/get-databases.png)
+
 ## Run Freebase
 
 From the checkout, use Node.js **22.12 or newer on an LTS release**. The first installation needs internet access to download the pinned engines.
@@ -19,15 +27,15 @@ The web app opens at **http://127.0.0.1:5290/freebase/**. The [getting-started p
 
 The desktop launcher installs Electron on first use and builds the app into `desktop/dist/`. The app opens the same workspace using a persistent desktop profile. Use PGN export and import to transfer games between desktop and browser profiles. On Windows, run the Electron command from Windows with native Node.js. A local web server can also run from WSL.
 
-![Annotated game and Stockfish analysis in Freebase](public/start/screenshots/analysis.png)
+### Import databases
 
-![Opening tree from a Freebase reference database](public/start/screenshots/database-tree.png)
+Open **Get databases** from the sidebar. Drop in a PGN, PGN.GZ, EPD, ChessBase CBV or CBH, or a ZIP containing supported files. For CBH, select the matching CBG, CBP and CBT files together. The same page links to TWIC and Lumbra’s Gigabase and lets you import recent games by Lichess or Chess.com username.
 
 ### Automatic TWIC database
 
 Launching the local browser version with `npm start`, `npm run dev`, or `npm run preview` after building automatically downloads the latest weekly [The Week in Chess](https://theweekinchess.com/twic) PGN and indexes it in a separate **TWIC issue-number** reference database. A fresh installation opens that database when it is ready, so no Mega Database is needed to try searching, replay and analysis. Existing databases and open analysis stay in place. This is the latest weekly issue, not the complete historical TWIC collection.
 
-The sidebar shows download/import progress, **Pause TWIC**, **Retry TWIC** when needed, and a **Download latest issue on startup** preference. Completed issues are reused without importing duplicates; interrupted imports retain completed batches and can resume. Each new weekly issue gets its own database. Deleting a TWIC database also disables automatic downloads, so it stays deleted until you explicitly request TWIC again. Imported games are available offline in the same browser profile and origin; choose a working database with **Save to** for your own analysis.
+**Get databases** shows download and import progress, **Pause TWIC**, **Retry TWIC**, and a **Download latest issue on startup** preference. Completed issues are reused without importing duplicates; interrupted imports retain completed batches and can resume. Each new weekly issue gets its own database. Deleting a TWIC database also disables automatic downloads, so it stays deleted until you explicitly request TWIC again. Imported games are available offline in the same browser profile and origin; choose a working database with **Save to** for your own analysis.
 
 TWIC currently does not permit direct cross-origin browser fetching. The existing local Vite launcher therefore fetches and verifies the official ZIP, keeping a private cache in `.local-data/twic/`; the browser performs the import, indexing, search and analysis. Upstream checks are cached for six hours. No extra service is installed, no chess files are uploaded, and downloaded PGNs are excluded from Git and the static build. This also works with the launcher in WSL and the browser on Windows using the localhost URL above. A static-only public deployment offers the official TWIC link instead; automatic downloads there would require a permitted same-origin source. TWIC's download notice specifies personal use, so this feature does not bundle or mirror its games for public distribution. Historical database distribution remains a separate TODO.
 
@@ -189,7 +197,7 @@ The preview is available at **http://127.0.0.1:4290/free/**.
 
 Serve the contents of `dist/` under `/free/`, with `index.html` as its directory index. Redirect `/free` to `/free/`. Serve `.wasm` as `application/wasm` and `.mjs` as JavaScript. No API, Python service, Node server, database server, cross-origin isolation or COOP/COEP headers are needed. HTTPS is recommended; localhost also supports the APIs used during development.
 
-For another path, build with `FREEBASE_BASE=/chosen-path/ npm run build`. All workers, converter modules and engine assets use the configured base path. No deployment has been performed by this change.
+For another path, build with `FREEBASE_BASE=/chosen-path/ npm run build`. All workers, converter modules and engine assets use the configured base path.
 
 Engine downloads occur only on use. The full engine asset is large; the normal UI bundle and Lite engine do not require downloading it. Cache versioned JS/WASM assets with suitable cache headers; avoid long-lived caching of `index.html`.
 

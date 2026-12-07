@@ -1722,6 +1722,9 @@ tr:hover td {
 .fb-inspector-source { display: flex; margin: 12px 16px 0; }
 .fb-inspector-source label { flex-direction: row; align-items: center; }
 .fb-inspector-source select { max-width: 100%; }
+.fb-inspector .fb-tree { max-height: 520px; }
+.fb-reference-details { flex-direction: row; align-items: center; }
+.fb-reference-details input { margin: 0; }
 .fb-reference-games { display: grid; gap: 8px; margin-top: 12px; }
 .fb-reference-games h3 { font-size: 12px; margin: 4px 0 0; }
 .fb-reference-games ul, .fb-chapter-list { list-style: none; padding: 0; margin: 0; }
@@ -1761,7 +1764,7 @@ tr:hover td {
 .fb-collection-menu { margin: 8px 7px 0 0; }
 .fb-collection-menu > summary { padding: 4px 8px; border-color: transparent; }
 .fb-collection-menu > div { min-width: 143px; }
-.fb-database-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 14px; }
+.fb-database-sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .fb-database-source, .fb-existing-library { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--paper); }
 .fb-database-source h2 { margin: 0 0 10px; font-size: 16px; }
 .fb-database-source p, .fb-existing-library p { margin: 8px 0; font-size: 13px; }
@@ -1792,6 +1795,7 @@ tr:hover td {
 @media (max-width: 1000px) {
   .fb-shell { grid-template-columns: 174px minmax(0, 1fr); }
   .fb-shell .fb-study { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; }
+  .fb-database-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .fb-shell, .fb-shell[data-collapsed="true"] { display: block; min-height: calc(100dvh - 47px); }
@@ -1807,6 +1811,7 @@ tr:hover td {
 }
 @media (max-width: 620px) {
   .fb-shell .fb-study { display: flex; flex-direction: column; }
+  .fb-database-sources { grid-template-columns: minmax(0, 1fr); }
   .fb-board-column, .fb-analysis-column { width: 100%; max-width: 500px; margin-inline: auto; }
   .fb-preview-layout.has-preview { display: flex; flex-direction: column-reverse; }
   .fb-preview-layout > * { width: 100%; }

@@ -8,7 +8,7 @@ const source = [
 
 test("create, save, reopen, play and download a book without changing its source database", async ({ page }) => {
   await page.goto("./");
-  await expect(page.locator(".fb-db.active")).toBeVisible();
+  await expect(page.locator('#fb-sidebar .fb-saved-db[title="My games"]')).toBeVisible();
   await page.evaluate(async (text) => {
     const base = "/freebase/src/";
     const { DatabaseClient } = await import(base + "database.ts");
@@ -19,8 +19,12 @@ test("create, save, reopen, play and download a book without changing its source
       localStorage.setItem("freebase.active", library.id);
     } finally { client.close(); }
   }, source);
+  const openBook = async () => {
+    await page.getByRole("button", { name: "Explore", exact: true }).click();
+    await page.locator(".fb-inspector-source select").selectOption("book");
+  };
   await page.reload();
-  await page.getByRole("button", { name: "Opening book", exact: true }).click();
+  await openBook();
   const book = page.locator(".fb-book");
   await book.getByRole("button", { name: "Create book from games…" }).click();
   const dialog = page.getByRole("dialog");
@@ -39,7 +43,7 @@ test("create, save, reopen, play and download a book without changing its source
   await book.getByRole("button", { name: "Download book", exact: true }).click();
   expect((await downloaded).suggestedFilename()).toBe("My repertoire.bin");
   await page.reload();
-  await page.getByRole("button", { name: "Opening book", exact: true }).click();
+  await openBook();
   await expect(book.getByRole("combobox").locator("option:checked")).toHaveText("My repertoire.bin");
   await expect(book.getByRole("button", { name: "e4", exact: true })).toBeVisible();
   await expect(page.locator(".fb-game-table tbody tr")).toHaveCount(3);
