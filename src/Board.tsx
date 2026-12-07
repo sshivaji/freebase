@@ -33,6 +33,7 @@ export function Board({
 }) {
   const theme = useContext(BoardThemeContext);
   const activeTheme = boardStyle === "2d" ? theme : undefined;
+  const coordinates = !!activeTheme?.coordinates;
   const host = useRef<HTMLDivElement>(null),
     api = useRef<Api>(),
     moveRef = useRef(onMove),
@@ -46,7 +47,9 @@ export function Board({
   useEffect(() => {
     if (host.current)
       api.current = Chessground(host.current, {
-        coordinates: false,
+        fen,
+        orientation,
+        coordinates,
         animation: { enabled: true, duration: 120 },
         drawable: { enabled: true, eraseOnClick: false, onChange: (shapes) => drawRef.current?.(shapes) },
         highlight: { lastMove: true, check: true },
@@ -54,10 +57,10 @@ export function Board({
     return () => api.current?.destroy();
   }, []);
   useEffect(() => {
-    api.current?.set({ addPieceZIndex: boardStyle === "3d" });
+    api.current?.set({ addPieceZIndex: boardStyle === "3d", coordinates });
     // Rebuild layering and board bounds without resetting the position or drawings.
     api.current?.redrawAll();
-  }, [boardStyle]);
+  }, [boardStyle, coordinates]);
   useEffect(() => {
     const c = new Chess(fen);
     const dests = new Map<Key, Key[]>();
@@ -96,7 +99,10 @@ export function Board({
   }, [fen, orientation, lastMove, disabled]);
   useEffect(() => { api.current?.setShapes(drawings(comment)); }, [fen, comment, orientation, disabled]);
   return (
-    <div className={`fb-board-shell${boardStyle === "3d" ? " fb-board-3d" : activeTheme?.customPieces ? " fb-custom-pieces" : ""}`} style={activeTheme?.style}>
+    <div className={[
+      "fb-board-shell", boardStyle === "3d" && "fb-board-3d", activeTheme?.framed && "fb-board-framed",
+      activeTheme?.customPieces && "fb-custom-pieces",
+    ].filter(Boolean).join(" ")} style={activeTheme?.style}>
       <div
         ref={host}
         className="fb-board"

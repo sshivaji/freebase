@@ -13,7 +13,7 @@ import type { DatabaseStats } from "./statistics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "./Board";
 import { BoardAppearance } from "./BoardAppearance";
-import { BoardThemeContext, boardThemeStyle, readBoardTheme, storeBoardTheme } from "./board-theme";
+import { BoardThemeContext, boardThemeContext, readBoardTheme, storeBoardTheme } from "./board-theme";
 import { hasDiagram, toggleDiagram, withDrawings } from "./annotations";
 import { AnnotationSymbols } from "./AnnotationSymbols";
 import { replaceAnnotation, type AnnotationKind } from "./nags";
@@ -210,7 +210,7 @@ export function App() {
     catch { return 2; }
   });
   const [boardTheme, setBoardTheme] = useState(readBoardTheme);
-  const theme = useMemo(() => ({ style: boardThemeStyle(boardTheme), customPieces: !!boardTheme.pieces }), [boardTheme]);
+  const theme = useMemo(() => boardThemeContext(boardTheme), [boardTheme]);
   const [boardStyle, setBoardStyle] = useState<"2d" | "3d">(() => {
     try {
       return localStorage.getItem("freebase.boardStyle") === "3d" ? "3d" : "2d";
@@ -2935,7 +2935,7 @@ export function App() {
             role="dialog"
             aria-modal="true"
             aria-label={dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog === "saveChapter" ? "Save chapter" : dialog === "boardAppearance" ? "2D board appearance" : dialog}
-            className="fb-dialog"
+            className={`fb-dialog${dialog === "boardAppearance" ? " fb-theme-dialog" : ""}`}
           >
             <button
               className="fb-dialog-close"

@@ -1,14 +1,14 @@
-import { useRef, useState } from "react";
+import { createElement, useRef, useState } from "react";
 import { Board } from "./Board";
 import {
-  BoardThemeContext, boardThemeStyle, checkPieceImages, defaultTheme, maxPieceBytes,
+  BoardThemeContext, boardThemeContext, boardThemes, boardThemeStyle, checkPieceImages, defaultTheme, maxPieceBytes,
   maxThemeBytes, pieceKeys, validateTheme, type BoardTheme,
 } from "./board-theme";
 import { download, errorText } from "./helpers";
 
 const colors = [["light", "Light squares"], ["dark", "Dark squares"], ["lastMove", "Last move"]] as const;
 const noMove = () => {};
-const previewFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+const previewFen = "r2q1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2P1PN2/PP1N1PPP/R2Q1RK1 w - - 0 10";
 
 function pieceAsData(file: File): Promise<string> {
   const type = file.name.toLowerCase().endsWith(".png") ? "image/png" : "image/webp";
@@ -25,6 +25,10 @@ export function BoardAppearance({ theme, onApply }: { theme: BoardTheme; onApply
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const themeFile = useRef<HTMLInputElement>(null), pieceFiles = useRef<HTMLInputElement>(null);
+  const selectedPreset = !draft.pieces && boardThemes.find(preset =>
+    preset.name === draft.name && preset.light === draft.light && preset.dark === draft.dark &&
+    preset.lastMove === draft.lastMove && preset.frame === draft.frame &&
+    preset.finish === draft.finish && !!preset.coordinates === !!draft.coordinates);
 
   async function load(read: () => Promise<BoardTheme>) {
     setBusy(true);
@@ -45,9 +49,29 @@ export function BoardAppearance({ theme, onApply }: { theme: BoardTheme; onApply
   }}>
     <h2>2D board appearance</h2>
     <div className="fb-board-appearance-grid">
-      <BoardThemeContext.Provider value={{ style: boardThemeStyle(draft), customPieces: !!draft.pieces }}>
-        <Board fen={previewFen} orientation="white" lastMove="e2e4" onMove={noMove} disabled/>
-      </BoardThemeContext.Provider>
+      <div className="fb-theme-preview">
+        <BoardThemeContext.Provider value={boardThemeContext(draft)}>
+          <Board fen={previewFen} orientation="white" lastMove="d7d5" onMove={noMove} disabled/>
+        </BoardThemeContext.Provider>
+        <div className="fb-theme-caption">
+          <strong>{draft.name || "Untitled theme"}</strong>
+          {selectedPreset === defaultTheme && <span className="fb-muted">Default</span>}
+        </div>
+      </div>
+      <div className="fb-theme-gallery" role="group" aria-label="Board themes">
+        {boardThemes.map(preset => <button key={preset.name} type="button" disabled={busy}
+          autoFocus={preset === (selectedPreset || defaultTheme)} aria-pressed={preset === selectedPreset}
+          onClick={() => { setDraft(preset); setError(""); }}>
+          <span className="fb-theme-swatch cg-wrap" aria-hidden="true" style={boardThemeStyle(preset)}>
+            {createElement("piece", { className: "knight black" })}
+            {createElement("piece", { className: "rook white" })}
+          </span>
+          <span>{preset.name}</span>
+        </button>)}
+      </div>
+    </div>
+    <details className="fb-theme-customize">
+      <summary>Customize or import</summary>
       <div className="fb-board-appearance-fields">
         <label>Theme name
           <input value={draft.name} required maxLength={80} disabled={busy}
@@ -101,9 +125,9 @@ export function BoardAppearance({ theme, onApply }: { theme: BoardTheme; onApply
         </div>
         <small>Name the twelve PNG or WebP files wP, wN, wB, wR, wQ, wK and bP, bN, bB, bR, bQ, bK.</small>
       </div>
-    </div>
+    </details>
     {error && <p role="alert">{error}</p>}
-    <div className="fb-actions">
+    <div className="fb-actions fb-theme-actions">
       <button type="button" disabled={busy} onClick={() => { setDraft(defaultTheme); setError(""); }}>Restore default</button>
       <button type="submit" className="primary" disabled={busy || !draft.name.trim()}>Apply 2D theme</button>
     </div>

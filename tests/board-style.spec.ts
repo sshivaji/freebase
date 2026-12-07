@@ -111,6 +111,7 @@ test("a 2D theme can be imported, previewed, exported and retained across reload
   const openAppearance = () => page.getByRole("button", { name: "Appearance", exact: true }).click();
   await openAppearance();
   const appearance = page.getByRole("dialog", { name: "2D board appearance" });
+  await appearance.locator("summary", { hasText: "Customize or import" }).click();
   const file = appearance.getByLabel("Board theme file", { exact: true });
   await file.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from('{"format":1}') });
   await expect(appearance.getByRole("alert")).toContainText("Choose a Freebase board theme");
@@ -136,6 +137,7 @@ test("a 2D theme can be imported, previewed, exported and retained across reload
   await expect(board.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/png/);
   await openAppearance();
   await appearance.getByRole("button", { name: "Restore default" }).click();
+  await appearance.locator("summary", { hasText: "Customize or import" }).click();
   await appearance.getByLabel("Piece image files", { exact: true }).setInputFiles(Object.keys(theme.pieces).map(key => ({
     name: `${key}.png`, mimeType: "image/png", buffer: Buffer.from(png.split(",")[1], "base64"),
   })));
@@ -143,4 +145,23 @@ test("a 2D theme can be imported, previewed, exported and retained across reload
   await appearance.getByRole("button", { name: "Use built-in pieces", exact: true }).click();
   await appearance.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
   await expect(board.locator("piece.white.pawn").first()).toHaveCSS("background-image", /data:image\/svg\+xml/);
+});
+
+test("the designed default and twelve themes are ready to use without customizing", async ({ page }) => {
+  await page.goto("./");
+  const board = page.locator("main .fb-board-shell").first();
+  await expect(board).toHaveCSS("border-top-color", "rgb(74, 50, 38)");
+  await expect(board.locator("coords.ranks")).toHaveCount(1);
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "2D board appearance" });
+  const themes = dialog.getByRole("group", { name: "Board themes" });
+  await expect(themes.getByRole("button")).toHaveCount(12);
+  await expect(themes.getByRole("button", { name: "Walnut & Ivory" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("textbox", { name: "Theme name" })).toBeHidden();
+  await themes.getByRole("button", { name: "Ocean Slate" }).click();
+  await expect(dialog.locator(".fb-board-shell")).toHaveCSS("border-top-color", "rgb(44, 69, 85)");
+  await expect(board).toHaveCSS("border-top-color", "rgb(74, 50, 38)");
+  await dialog.getByRole("button", { name: "Apply 2D theme", exact: true }).click();
+  await page.reload();
+  await expect(board).toHaveCSS("border-top-color", "rgb(44, 69, 85)");
 });
