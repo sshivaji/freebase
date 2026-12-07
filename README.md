@@ -35,6 +35,14 @@ For a memorable local shortcut, run `npm run local` and open **http://freebase.l
 
 On a Mac already using Apple's Apache on `127.0.0.1:80`, the optional `sudo sh scripts/macos/install-local-address.sh` adds **http://freebase.test**. It adds a hosts entry and a redirect in the existing server, backs up the changed files, validates the configuration, and reloads it. It does not install another service. Keep `npm run local` (or its login agent) running. This is a port-free **shortcut**: after opening it, the address bar shows the existing app URL so saved browser databases remain available. To remove it, remove the `freebase.test` hosts entry and `/etc/apache2/other/zz-freebase-local.conf`, then validate and gracefully reload Apache.
 
+## Local studies and repertoire building
+
+Choose **New study** to create a chapter collection. Open a game from a PGN or ChessBase database, select a move, and choose **Add to study…**. The chapter opens at the selected move. You can also create chapters on a blank board or set a FEN in the editor. Studies use the same move tree, notes, diagrams, and PGN export as saved games.
+
+On [Chesswizard Freebase](https://chesswizard.org/free/), the Freechess Position Coach extension adds **Build for White** and **Build for Black** to the study. It runs its bundled Z3 and Maia engines and saves checked, annotated branches at the selected move. **Stop build** keeps completed lines. Existing variations stay in the chapter. The extension also offers optional MCP board sharing. Freebase's built-in engines, books, and local databases work independently.
+
+Choose **ChessDB.cn · online** from the **Opening book** source menu for evaluations of the displayed FEN. Choose **Save for offline use** in the header to store the browser app, import/search tools, and Stockfish Lite. The app caches other browser engine files as you use them online. MillionBase and imported books have their own local storage. Online ChessDB and MCP calls need a connection.
+
 ## Books, printouts and reusable searches
 
 **Opening book → Create book from games…** builds a standard Polyglot `.bin` from a database, filtered results, selected games, or the displayed game including unsaved analysis. Choose the move limit, minimum frequency, and whether to include analysis branches. The build runs in a cancellable worker. Moves count once per game at each position; repeated positions do not inflate weights. Weights are scaled together when a position exceeds Polyglot's 16-bit range. Invalid games are reported and excluded. Generated/imported local books are kept in this browser; **Download book** exports a portable copy.

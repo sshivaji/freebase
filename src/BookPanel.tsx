@@ -4,6 +4,7 @@ import { defaultBook, type BookManifest, type ReferenceBookMove } from "./defaul
 import { download as downloadFile, errorText } from "./helpers";
 import { listBooks, saveBook, deleteBook, type SavedBook } from "./books";
 import { CandidateMove } from "./EngineMove";
+import { ChessDbBook } from "./ChessDbBook";
 import { BookEditDialog } from "./BookEditDialog";
 
 export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onManage, disabled = false, orientation = "white" }: {
@@ -22,7 +23,10 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
       setBooks((previous) => [...new Map([...all, ...previous].map((b) => [b.id, b])).values()]);
       let saved: SavedBook | undefined;
       try { saved = all.find((b) => b.id === localStorage.getItem("freebase.book")); } catch {}
-      if (saved && initial === selection.current) { setSource(saved.id); setFile(saved.file); }
+      if (initial === selection.current) {
+        if (saved) { setSource(saved.id); setFile(saved.file); }
+        else if (localStorage.getItem("freebase.book") === "chessdb") setSource("chessdb");
+      }
     }).catch(() => {});
     return () => { live = false; };
   }, []);
@@ -45,7 +49,7 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
   const [pending, setPending] = useState(false), [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const download = useSyncExternalStore(defaultBook.subscribe, defaultBook.getSnapshot);
-  const isDefault = source === "millionbase";
+  const isDefault = source === "millionbase", isOnline = source === "chessdb";
   useEffect(() => {
     // Let the workspace render first; download even when the book tab is hidden.
     const timer = window.setTimeout(() => { void defaultBook.preload().catch(() => {}); }, 600);
@@ -53,7 +57,7 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
   }, []);
   useEffect(() => {
     // Hidden tabs share the background download but need no position decoding.
-    if (!active) return;
+    if (!active || isOnline) return;
     const controller = new AbortController();
     setPending(true); setMoves([]); setResultFen(""); setError("");
     const load = async () => {
@@ -69,7 +73,7 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
     load().catch((e) => { if (!controller.signal.aborted) setError(errorText(e)); })
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
     return () => controller.abort();
-  }, [active, fen, file, isDefault, retry]);
+  }, [active, fen, file, isDefault, isOnline, retry]);
   const shown = resultFen === fen ? moves : [];
   const total = shown.reduce((sum, m) => sum + ("games" in m ? m.games : m.weight), 0);
   const number = (n: number) => n.toLocaleString();
@@ -81,8 +85,9 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
   return (
     <div className="fb-book">
       <div className="fb-book-controls">
-        <select aria-label="Opening book source" value={source} onChange={(e) => { const id = e.target.value; selection.current++; remember(id); setSource(id); setStorageNote(""); if (id !== "millionbase") setFile(books.find((b) => b.id === id)?.file || file); }}>
+        <select aria-label="Opening book source" value={source} onChange={(e) => { const id = e.target.value; selection.current++; remember(id); setSource(id); setStorageNote(""); if (id !== "local") setFile(books.find((b) => b.id === id)?.file || null); }}>
           <option value="millionbase">MillionBase 3.45 · default</option>
+          <option value="chessdb">ChessDB.cn · online</option>
           {source === "local" && file && <option value="local">{file.name} · this visit</option>}
           {books.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
@@ -94,6 +99,7 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
           }} />
         </label>
       </div>
+      {isOnline ? <ChessDbBook fen={fen} active={active} disabled={disabled} orientation={orientation} onMove={onMove}/> : <>
       {storageNote && <p className="fb-muted" aria-live="polite">{storageNote}</p>}
       <div className="fb-book-actions">
         {onBuild && <button onClick={onBuild} disabled={disabled}>Create book from games…</button>}
@@ -163,6 +169,7 @@ export function BookPanel({ fen, onMove, active = true, incoming, onBuild, onMan
         <p><a href="https://github.com/nguyenpham/oobs/tree/c22b70ac914c2d4bfce387b03761b2c656e20152" target="_blank" rel="noreferrer">Source and attribution</a>
           {" · "}<a href={new URL("LICENSE.txt", defaultBook.base).href} target="_blank" rel="noreferrer">MIT license</a></p>
       </details> : <p className="fb-muted">Book weights describe move selection, not winning percentages.</p>}
+      </>}
     </div>
   );
 }

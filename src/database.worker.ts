@@ -183,7 +183,7 @@ function progress(
 ) {
   ctx.postMessage({ id, progress: { message, current, total } });
 }
-async function create(name: string, readOnly = false): Promise<Library> {
+async function create(name: string, readOnly = false, study = false): Promise<Library> {
   const library = {
     id: crypto.randomUUID(),
     name: name.trim() || "Untitled database",
@@ -191,6 +191,7 @@ async function create(name: string, readOnly = false): Promise<Library> {
     count: 0,
     nextOrder: 0,
     readOnly,
+    ...(study ? {study: true} : {}),
   };
   const db = await open();
   const tx = db.transaction("libraries", "readwrite");
@@ -1151,7 +1152,7 @@ async function execute(id: number, op: string, args: any): Promise<unknown> {
     case "libraries":
       return req(db.transaction("libraries").objectStore("libraries").getAll());
     case "create":
-      return create(args.name, args.readOnly === true);
+      return create(args.name, args.readOnly === true, args.study === true);
     case "deleteDatabase":
       return deleteDatabase(args.db);
     case "import":

@@ -51,7 +51,7 @@ test("create, save, reopen, play and download a book without changing its source
   await expect(book.getByRole("button", { name: "c4", exact: true })).toBeVisible();
   page.once("dialog", (d) => d.accept());
   await book.getByRole("button", { name: "Remove book", exact: true }).click();
-  await expect(book.getByRole("combobox").locator("option")).toHaveCount(2); // default and first book
+  await expect(book.getByRole("combobox").locator('option:not([value="chessdb"])')).toHaveCount(2); // default and first local book
   await expect(page.locator(".fb-game-table tbody tr")).toHaveCount(3);
 });
 

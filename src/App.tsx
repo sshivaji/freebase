@@ -55,6 +55,8 @@ import { convertChessBase, convertEpd, type EpdConversion } from "./converters";
 import { positionEpd } from "./epd";
 import { buildBook, type BookBuildOptions } from "./book-builder";
 import { BookPanel } from "./BookPanel";
+import { boardContext, bridgeEvent, buildPositionLabel, chapterName } from "./repertoire-bridge";
+import { OfflineSetup } from "./OfflineSetup";
 import { EvaluationChart } from "./EvaluationChart";
 import type { NavigationRequest } from "./game-navigation";
 import { readGameBookmark, saveGameBookmark, bookmarkPosition, restoreBookmarkPosition, type GameBookmark } from "./resume-game";
@@ -205,6 +207,13 @@ export function App() {
     [title, setTitle] = useState(""),
     [newDb, setNewDb] = useState(false);
   const [newDbForSave, setNewDbForSave] = useState(false);
+  const [newStudy, setNewStudy] = useState(false);
+  const [chapterDraft, setChapterDraft] = useState<{name: string; study: string}>();
+  const [coachAvailable, setCoachAvailable] = useState(false);
+  const [buildStatus, setBuildStatus] = useState("");
+  const buildRequest = useRef<{id: string; study: Library; snapshot: Workspace}>();
+  const chesswizard = location.origin === "https://chesswizard.org" &&
+    ["/free/", "/free/index.html"].includes(location.pathname);
   const [headerDraft, setHeaderDraft] = useState<Record<string, string>>({});
   const [printSelection, setPrintSelection] = useState<PrintSelection>();
   const [practiceOptions, setPracticeOptions] = useState<{ mode: EngineMode; skill: number }>({ mode: "lite", skill: 10 });
@@ -262,7 +271,7 @@ export function App() {
   const library = libraries.find((l) => l.id === active),
     node = ws.tree.nodes[ws.current];
   const referenceDatabase = isReferenceDatabase(library);
-  const saveDestination = workingDatabase(libraries, workingDatabaseId, active);
+  const saveDestination = library?.study ? library : workingDatabase(libraries, workingDatabaseId, active);
   const saveDestinationName = saveDestination?.name || "Work";
   const redirectsSave = saveDestination?.id !== active;
   useEffect(() => {
@@ -297,6 +306,96 @@ export function App() {
       }),
     [],
   );
+  useEffect(() => {
+    if (!chesswizard) return;
+    const read = () => {
+      const shown = wsRef.current, source = libraries.find(item => item.id === activeRef.current);
+      bridgeEvent("freechess:mcp-position", boardContext(shown.tree, shown.current, source?.study ? source.name : undefined));
+    };
+    const ready = () => setCoachAvailable(true);
+    const progress = async (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "string" || event.detail.length > 600_000) return;
+      const run = buildRequest.current;
+      if (!run) return;
+      try {
+        const result = JSON.parse(event.detail);
+        if (result.id !== run.id) return;
+        setBuildStatus(String(result.status).slice(0, 240));
+        if (!result.done) return;
+        buildRequest.current = undefined;
+        if (typeof result.pgn === "string" && result.pgn) {
+          const {study, snapshot} = run;
+          const branch = parseGame(result.pgn);
+          if (chessAt(branch, 0).fen() !== chessAt(snapshot.tree, snapshot.current).fen())
+            throw new Error("The returned analysis starts from a different position.");
+          const tree = mergeAnalyses(snapshot, [branch]).tree;
+          const saved = await db.request<GameRecord>("save", {db: study.id, pgn: serializeGame(tree),
+            id: snapshot.record?.id, revision: snapshot.record?.revision});
+          setWorkspaces(all => {
+            const before = all[study.id];
+            if (before?.tree !== snapshot.tree || before.record?.id !== snapshot.record?.id) return all;
+            const after = {...before, tree, record: saved, cleanTree: tree, dirty: false};
+            return {...all, [study.id]: rememberEdit(before, after, editHistoryRef.current)};
+          });
+          await refresh();
+          setBuildStatus("Saved annotated repertoire lines in this chapter. " + String(result.status).slice(0, 160));
+        }
+        setJob(false);
+      } catch (cause) {
+        buildRequest.current = undefined;
+        handleError(cause);
+        setBuildStatus("Could not save this build.");
+        setJob(false);
+      }
+    };
+    document.addEventListener("freechess:mcp-read-position", read);
+    document.addEventListener("freechess:repertoire-ready", ready);
+    document.addEventListener("freechess:repertoire-result", progress);
+    bridgeEvent("freechess:repertoire-probe");
+    return () => {
+      document.removeEventListener("freechess:mcp-read-position", read);
+      document.removeEventListener("freechess:repertoire-ready", ready);
+      document.removeEventListener("freechess:repertoire-result", progress);
+    };
+  }, [chesswizard, libraries]);
+
+  function buildRepertoire(side: "w" | "b") {
+    if (!library?.study || !coachAvailable || job || saving || boardPosition.isGameOver()) return;
+    const snapshot = wsRef.current;
+    const id = crypto.randomUUID();
+    buildRequest.current = {id, study: library, snapshot};
+    setAutoplay(false);
+    setPlay(null);
+    setError("");
+    setJob(true);
+    setBuildStatus(`Starting a build ${buildPositionLabel(snapshot.tree, snapshot.current)}…`);
+    bridgeEvent("freechess:repertoire-start", {id, side, position: boardContext(snapshot.tree, snapshot.current, library.name)});
+  }
+
+  async function addChapter() {
+    if (!chapterDraft || !chapterDraft.name.trim() || job || saving) return;
+    const study = libraries.find(item => item.study && item.id === chapterDraft.study);
+    if (!study) return;
+    if (study.id !== activeRef.current && workspaces[study.id]?.dirty) {
+      handleError(new Error("Save the open chapter in this study before adding another."));
+      return;
+    }
+    const source = wsRef.current;
+    const tree = {...source.tree, headers: {...source.tree.headers, ChapterName: chapterDraft.name.trim()}};
+    setJob(true);
+    setError("");
+    try {
+      const record = await db.request<GameRecord>("save", {db: study.id, pgn: serializeGame(tree)});
+      changeDb(study.id);
+      setWorkspaces(all => ({...all, [study.id]: {...source, tree, record, cleanTree: tree, dirty: false, undo: [], redo: []}}));
+      setChapterDraft(undefined);
+      setBuildStatus("");
+      await refresh();
+      setNotice(`Added “${tree.headers.ChapterName}” to “${study.name}”.`);
+    } catch (cause) { handleError(cause); }
+    finally { setJob(false); }
+  }
+
   const undoEdit = (direction: "undo" | "redo") => {
     if (job) return;
     setPlay(null);
@@ -391,6 +490,7 @@ export function App() {
     window.confirm("This game has unsaved edits. Discard these edits?");
   const changeDb = (id: string) => {
     if (id === activeRef.current) return;
+    if (!buildRequest.current) setBuildStatus("");
     cancelStartupResume();
     savedViews.current[activeRef.current] = { search, sort, offset };
     const view = savedViews.current[id];
@@ -774,6 +874,8 @@ export function App() {
     });
   };
   async function loadGame(id: string) {
+    if (buildRequest.current) return;
+    setBuildStatus("");
     cancelStartupResume();
     if (!safeLeave()) return;
     const requestedDb = activeRef.current;
@@ -864,6 +966,7 @@ export function App() {
     const current: Library[] = await db.request("libraries");
     const source = current.find(l => l.id === sourceId);
     if (!source) throw new Error("The source database is no longer available.");
+    if (source.study && !isReferenceDatabase(source)) return source;
     if (workingDatabaseId && !current.some(l => l.id === workingDatabaseId && !isReferenceDatabase(l))) {
       setLibraries(current);
       throw new Error("The selected working database is no longer writable. Choose another Save to destination.");
@@ -1382,6 +1485,7 @@ export function App() {
         </span>
         <div className="fb-header-right">
           <span>Your games stay on this device</span>
+          <OfflineSetup/>
           <button onClick={() => setDialog("about")}>About & help</button>
         </div>
       </header>
@@ -1394,6 +1498,7 @@ export function App() {
               aria-label="New database"
               disabled={job}
               onClick={() => {
+                setNewStudy(false);
                 setNewDb(true);
                 setNewDbForSave(false);
                 setTitle("");
@@ -1402,17 +1507,21 @@ export function App() {
               ＋
             </button>
           </div>
+          <button className="fb-new-study" disabled={job || loading} onClick={() => {
+            setNewStudy(true); setNewDbForSave(false); setTitle(""); setNewDb(true);
+          }}>New study</button>
           {libraries.map((l) => (
             <div className="fb-db-entry" key={l.id}>
               <button
                 className={`fb-db ${active === l.id ? "active" : ""}`}
+                disabled={!!buildRequest.current}
                 onClick={() => changeDb(l.id)}
               >
                 <span className="fb-db-icon">▤</span>
                 <span>
                   {l.name}
                   <small>
-                    {l.count.toLocaleString()} games
+                    {l.count.toLocaleString()} {l.study ? "chapters · study" : "games"}
                     {isReferenceDatabase(l) ? " · reference" : ""}
                     {saveDestination?.id === l.id ? " · working" : ""}
                     {workspaces[l.id]?.dirty ? " · unsaved" : ""}
@@ -1441,10 +1550,10 @@ export function App() {
                 setJob(true);
                 try {
                   const lib = await db.request<Library>("create", {
-                    name: title,
+                    name: title, study: newStudy,
                   });
                   await refresh();
-                  chooseWorkingDatabase(lib.id);
+                  if (!newStudy) chooseWorkingDatabase(lib.id);
                   if (!newDbForSave) changeDb(lib.id);
                   setNewDb(false);
                 } catch (e) {
@@ -1456,8 +1565,8 @@ export function App() {
             >
               <input
                 autoFocus
-                placeholder="Database name"
-                aria-label="Database name"
+                placeholder={newStudy ? "Study name" : "Database name"}
+                aria-label={newStudy ? "Study name" : "Database name"}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
@@ -1553,7 +1662,7 @@ export function App() {
                   }
                 }}
               >
-                New game
+                {library?.study ? "New chapter" : "New game"}
               </button>
               <button
                 disabled={job || copying}
@@ -1568,19 +1677,23 @@ export function App() {
               <button disabled={!active || job} onClick={() => editDialog("fen")}>
                 Set position
               </button>
+              <button disabled={job || saving || !libraries.some(item => item.study)} onClick={() =>
+                setChapterDraft({name: chapterName(ws.tree), study: library?.study ? library.id : libraries.find(item => item.study)!.id})}>
+                Add to study…
+              </button>
               <div className="fb-save-controls" role="group" aria-label="Save game destination">
-                <label>Save to
+                {!library?.study && <label>Save to
                   <select aria-label="Save to database" value={saveDestination?.id || ""} disabled={job || saving || !active} onChange={(event) => {
-                    if (event.target.value === "new") { setNewDbForSave(true); setNewDb(true); setTitle(""); }
+                    if (event.target.value === "new") { setNewStudy(false); setNewDbForSave(true); setNewDb(true); setTitle(""); }
                     else chooseWorkingDatabase(event.target.value);
                   }}>
                     {!saveDestination && <option value="">Work</option>}
                     {libraries.filter((l) => !isReferenceDatabase(l)).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                     <option value="new">New database…</option>
                   </select>
-                </label>
+                </label>}
                 <button className="primary" disabled={job || saving || !active} onClick={() => save()}>
-                  {saving ? "Saving…" : "Save game"}{ws.dirty ? " •" : ""}
+                  {saving ? "Saving…" : library?.study ? "Save chapter" : "Save game"}{ws.dirty ? " •" : ""}
                 </button>
               </div>
               <details className="fb-menu">
@@ -1829,10 +1942,39 @@ export function App() {
               </p>
             </section>
             <div className="fb-analysis-column">
+              {chapterDraft && <form className="fb-chapter-form fb-actions" onSubmit={event => {event.preventDefault(); void addChapter();}}>
+                <label>Study <select value={chapterDraft.study} onChange={event => setChapterDraft({...chapterDraft, study: event.target.value})}>
+                  {libraries.filter(item => item.study).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select></label>
+                <label>Chapter name <input required maxLength={140} value={chapterDraft.name}
+                  onChange={event => setChapterDraft({...chapterDraft, name: event.target.value})}/></label>
+                <button type="submit" disabled={job || saving}>Add chapter</button>
+                <button type="button" onClick={() => setChapterDraft(undefined)}>Cancel</button>
+              </form>}
+              {library?.study && <section className="fb-chapter-form" aria-label="Study chapters">
+                <div className="fb-actions"><strong>{library.name}</strong>
+                  <label className="fb-chapter-select">Chapter <select value={rows.some(row => row.id === ws.record?.id) ? ws.record?.id : ""}
+                    disabled={job} onChange={event => {if (event.target.value) void loadGame(event.target.value);}}>
+                    <option value="">Select a chapter</option>
+                    {rows.map(row => <option key={row.id} value={row.id}>{chapterName(row)}</option>)}
+                  </select></label>
+                </div>
+                {chesswizard && <div className="fb-actions">
+                  {coachAvailable ? <>
+                    {buildRequest.current ? <button onClick={() => bridgeEvent("freechess:repertoire-stop", {id: buildRequest.current?.id})}>Stop build</button>
+                      : <>
+                        <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("w")}>Build for White</button>
+                        <button disabled={job || saving || boardPosition.isGameOver()} onClick={() => buildRepertoire("b")}>Build for Black</button>
+                      </>}
+                  </> : <span className="fb-muted">Use Freechess Position Coach to build a repertoire here.</span>}
+                  <span id="freechess-board-extension"/>
+                  {buildStatus && <p role="status">{buildStatus}</p>}
+                </div>}
+              </section>}
               <section className="fb-game" ref={gamePanel}>
                 <div className="fb-section-head">
                   <div>
-                    <strong>{ws.tree.headers.Event}</strong>
+                    <strong>{library?.study ? chapterName(ws.tree) : ws.tree.headers.Event}</strong>
                     <span className="fb-muted">
                       {ws.tree.headers.Site} · {ws.tree.headers.Date}
                       {ws.tree.headers.ECO ? " · " + ws.tree.headers.ECO : ""}
@@ -2611,9 +2753,10 @@ export function App() {
             )}
             {dialog === "headers" && (
               <>
-                <h2>Game information</h2>
+                <h2>{library?.study ? "Chapter information" : "Game information"}</h2>
                 <div className="fb-header-fields">
                   {[
+                    ...(library?.study ? ["ChapterName"] : []),
                     "White",
                     "WhiteElo",
                     "Black",
@@ -2626,7 +2769,7 @@ export function App() {
                     "ECO",
                   ].map((k) => (
                     <label key={k}>
-                      {k}
+                      {k === "ChapterName" ? "Chapter name" : k}
                       <input
                         disabled={job}
                         value={headerDraft[k] || ""}
@@ -2749,6 +2892,10 @@ export function App() {
               <>
                 <h2>A chess workbench of your own.</h2>
                 <p><a href={import.meta.env.BASE_URL + "start/index.html"} target="_blank" rel="noreferrer">Getting started and screenshots</a></p>
+                {chesswizard && <p>
+                  <a href="/free/source/index.html">Source for this release</a>
+                  {" · "}<a href="/free/legacy.html">Previous workspace</a>
+                </p>}
                 <p>
                   Freebase is a standalone, open-source browser app. Your
                   databases and analysis are stored on this device. Files are

@@ -24,6 +24,7 @@ export interface Library {
   count: number;
   nextOrder?: number;
   readOnly?: boolean;
+  study?: boolean;
   twic?: { issue: number; sha256: string; published: string; complete: boolean; rejected: number };
 }
 export interface GameRecord {

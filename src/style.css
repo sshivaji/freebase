@@ -1551,3 +1551,10 @@ tr:hover td {
 .fb-maintenance-card .fb-actions { flex-wrap: wrap; }
 .fb-maintenance-card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .fb-merge-preview { width: 100%; min-height: 220px; font-family: monospace; }
+
+.fb-chapter-form { padding: 10px; border: 1px solid var(--border, #40504c); border-radius: 7px; margin-bottom: 8px; }
+.fb-chapter-form .fb-actions + .fb-actions { margin-top: 8px; }
+.fb-chapter-form p { margin: 0; }
+.fb-chapter-select { display: flex; align-items: center; gap: 6px; }
+.fb-chapter-select select { max-width: min(45vw, 300px); }
+.fb-new-study { margin: 0 0 6px 0; }
