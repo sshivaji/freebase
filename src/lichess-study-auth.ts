@@ -29,9 +29,9 @@ export function returnStudySignIn(query: URLSearchParams, message: HTMLElement) 
 
 export async function connectStudyAccount(signal: AbortSignal): Promise<StudyAccount> {
   if (!crypto.subtle || typeof BroadcastChannel === "undefined")
-    throw new Error("Sign-in needs HTTPS or localhost and a browser with cross-tab messaging. You can use a Lichess access token below.");
+    throw new Error("Open Freebase over HTTPS or localhost in a browser that supports Lichess sign-in.");
   const popup = window.open("about:blank", "_blank", "popup,width=620,height=740");
-  if (!popup) throw new Error("Allow the Lichess sign-in window or use a Lichess access token below.");
+  if (!popup) throw new Error("Allow pop-ups for Freebase, then choose Connect to Lichess again.");
   popup.opener = null;
   popup.document.body.textContent = "Opening Lichess sign-in…";
   const state = statePrefix + base64url(crypto.getRandomValues(new Uint8Array(24)));
@@ -68,7 +68,7 @@ export async function connectStudyAccount(signal: AbortSignal): Promise<StudyAcc
     }) });
     if (!response.ok) throw new Error("Lichess could not complete sign-in. Connect again to continue.");
     const result = await response.json();
-    if (typeof result.access_token !== "string" || !result.access_token) throw new Error("Lichess did not return an access token.");
+    if (typeof result.access_token !== "string" || !result.access_token) throw new Error("Lichess could not authorize Freebase. Connect again to continue.");
     const account = await fetch("https://lichess.org/api/account", { ...options, headers: { Authorization: "Bearer " + result.access_token } });
     if (!account.ok) throw new Error("Could not read the connected Lichess account. Connect again to continue.");
     const { username } = await account.json();

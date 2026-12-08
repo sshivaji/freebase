@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "./helpers";
-import { downloadLichessStudy, listLichessStudies, studySource, type LichessStudy } from "./lichess-studies";
+import { downloadLichessStudy, listLichessStudies, StudySignInRequired, studySource, type LichessStudy } from "./lichess-studies";
 import { connectStudyAccount, type StudyAccount } from "./lichess-study-auth";
 
 type StudySelection = LichessStudy | { id: string } | { username: string } | { shared: true };
@@ -12,7 +12,7 @@ interface Props {
 
 export function LichessStudyImport({ onImport, account, setAccount }: Props) {
   const [input, setInput] = useState("");
-  const [token, setToken] = useState("");
+  const [resume, setResume] = useState<StudySelection>();
   const [catalog, setCatalog] = useState<{ label: string; studies: LichessStudy[] }>();
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
@@ -40,22 +40,29 @@ export function LichessStudyImport({ onImport, account, setAccount }: Props) {
     const controller = new AbortController();
     pending.current = controller;
     setError("");
+    let source = selection === "connect" ? resume : selection;
     try {
-      let source = selection;
-      let accessToken = account?.token || token;
-      if (source === "connect") {
+      let accessToken = account?.token || "";
+      if (selection === "connect") {
         setStatus("Waiting for Lichess sign-in…");
         const connected = await connectStudyAccount(controller.signal);
         controller.signal.throwIfAborted();
         setAccount(connected);
-        setToken("");
         setCatalog(undefined);
         accessToken = connected.token;
-        source = input.trim() ? studySource(input) : { username: connected.username };
+        source ??= input.trim() ? studySource(input) : { username: connected.username };
       }
-      await load(source || studySource(input), accessToken, controller.signal);
+      source ??= studySource(input);
+      await load(source, accessToken, controller.signal);
+      setResume(undefined);
     } catch (cause) {
-      if (!controller.signal.aborted) setError(errorText(cause));
+      if (controller.signal.aborted) return;
+      if (cause instanceof StudySignInRequired) {
+        setAccount(undefined);
+        setCatalog(undefined);
+        setResume(source);
+      }
+      setError(errorText(cause));
     } finally {
       if (pending.current === controller) { pending.current = undefined; setStatus(""); }
     }
@@ -68,7 +75,7 @@ export function LichessStudyImport({ onImport, account, setAccount }: Props) {
   const matches = catalog?.studies.filter(item => (item.name + " " + item.id).toLowerCase().includes(filter.trim().toLowerCase()));
   return <div className="fb-study-import">
     <h2>Import a Lichess study</h2>
-    <p>Find studies by their owner’s username or paste a study or chapter link. All chapters are saved together in Repertoire on this device.</p>
+    <p>Import by username or study link. All chapters are saved in Repertoire on this device.</p>
     <section className="fb-study-account" aria-label="Private studies">
       {account ? <>
         <strong>Connected as @{account.username}</strong>
@@ -79,22 +86,15 @@ export function LichessStudyImport({ onImport, account, setAccount }: Props) {
         </div>
       </> : <>
         <strong>Private studies</strong>
-        <p>Connect your Lichess account to browse your studies and studies shared with you.</p>
-        <button type="button" disabled={!!status} onClick={() => void submit("connect")}>Connect Lichess</button>
+        <p>Allow Freebase to read your private and shared studies.</p>
+        <button className="primary" type="button" disabled={!!status} onClick={() => void submit("connect")}>Connect to Lichess</button>
       </>}
     </section>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <label>Username or study link
         <input autoFocus autoComplete="off" spellCheck={false} value={input} placeholder="@username or https://lichess.org/study/…"
-          disabled={!!status} onChange={event => { setInput(event.target.value); setCatalog(undefined); setError(""); }}/>
+          disabled={!!status} onChange={event => { setInput(event.target.value); setCatalog(undefined); setResume(undefined); setError(""); }}/>
       </label>
-      {!account && <details><summary>Use an access token instead</summary>
-        <label>Lichess access token
-          <input type="password" autoComplete="off" spellCheck={false} value={token} disabled={!!status}
-            onChange={event => { setToken(event.target.value); setCatalog(undefined); setError(""); }}/>
-        </label>
-        <p>Use a <a href="https://lichess.org/account/oauth/token" target="_blank" rel="noreferrer">Lichess token</a> with study:read access. It goes directly to Lichess and is cleared when this dialog closes.</p>
-      </details>}
       <button className="primary" type="submit" disabled={!input.trim() || !!status}>{isLink ? "Import study" : "Find studies"}</button>
     </form>
     {status && <div className="fb-actions"><span role="status">{status}</span><button type="button" onClick={cancel}>Cancel</button></div>}

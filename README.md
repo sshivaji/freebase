@@ -33,7 +33,7 @@ Open **Get databases** from the sidebar. Drop in a PGN, PGN.GZ, EPD, ChessBase C
 
 ### Import Lichess studies
 
-In **Repertoire** or **Get databases**, choose **Import Lichess study**. Enter a username to browse their studies, or paste a study or chapter link to import the whole study. Chapters, variations, and comments are stored on this device for offline use. For private studies, choose **Connect Lichess** and approve read access. **My studies** shows your own studies, and **Shared with me** shows studies you contribute to. The connection lasts until you disconnect or reload the tab. You can also paste a personal token with `study:read` permission.
+In **Repertoire** or **Get databases**, choose **Import Lichess study**. Enter a username to browse their studies, or paste a study or chapter link to import the whole study. Chapters, variations, and comments are stored on this device for offline use. For private studies, choose **Connect to Lichess** and approve Freebase’s request to read your studies. Freebase then continues your import. **My studies** shows your own studies, and **Shared with me** shows studies you contribute to. The connection lasts until you disconnect or reload the tab.
 
 ### Automatic TWIC database
 

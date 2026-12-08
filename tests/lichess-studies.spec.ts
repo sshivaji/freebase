@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const id = "tEst1234";
 const chapters = `[Event "Plans: Advance"]
@@ -24,6 +24,35 @@ async function openImporter(page: Page, via: "Get databases" | "Repertoire") {
   await page.getByRole("button", { name: via, exact: true }).first().click();
   await page.getByRole("button", { name: "Import Lichess study", exact: true }).click();
   return page.getByRole("dialog", { name: "Import a Lichess study" });
+}
+
+async function grantFreebaseAccess(page: Page, context: BrowserContext) {
+  const redirect = new URL(page.url());
+  let challenge = "";
+  await context.route("https://lichess.org/oauth?**", async route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("client_id")).toBe("freebase-study-import");
+    expect(params.get("scope")).toBe("study:read");
+    expect(params.get("redirect_uri")).toBe(redirect.href);
+    expect(params.get("code_challenge_method")).toBe("S256");
+    challenge = params.get("code_challenge")!;
+    const callback = new URL(redirect);
+    callback.search = new URLSearchParams({ code: "authorized-code", state: params.get("state")! }).toString();
+    await route.fulfill({ status: 302, headers: { location: callback.href } });
+  });
+  await context.route("https://lichess.org/api/token", async route => {
+    const params = new URLSearchParams(route.request().postData()!);
+    const { createHash } = await import("node:crypto");
+    expect(createHash("sha256").update(params.get("code_verifier")!).digest("base64url")).toBe(challenge);
+    expect(params.get("client_id")).toBe("freebase-study-import");
+    expect(params.get("code")).toBe("authorized-code");
+    expect(params.get("redirect_uri")).toBe(redirect.href);
+    await route.fulfill({ json: { access_token: "fixture-private-token" } });
+  });
+  await page.route("https://lichess.org/api/account", async route => {
+    expect(route.request().headers().authorization).toBe("Bearer fixture-private-token");
+    await route.fulfill({ json: { username: "Learner" } });
+  });
 }
 
 test("browse by owner, choose between matching titles, reopen annotated variations and a setup chapter offline", async ({ page, context }) => {
@@ -54,13 +83,13 @@ test("browse by owner, choose between matching titles, reopen annotated variatio
   await expect(page.locator(".fb-board.orientation-black cg-board piece:not(.ghost)")).toHaveCount(4);
 });
 
-test("a chapter link imports the whole restricted study when the reader has access", async ({ page }) => {
+test("a chapter link imports the whole restricted study after Freebase receives read access", async ({ page, context }) => {
   let calls = 0;
   await page.route("https://lichess.org/api/study/**", async route => {
     expect(new URL(route.request().url()).pathname).toBe("/api/study/" + id + ".pgn");
     ++calls;
     if (!route.request().headers().authorization) return route.fulfill({ status: 401 });
-    expect(route.request().headers().authorization).toBe("Bearer test-read-only");
+    expect(route.request().headers().authorization).toBe("Bearer fixture-private-token");
     await route.fulfill({ contentType: "application/x-chess-pgn", body: chapters });
   });
   const modal = await openImporter(page, "Repertoire");
@@ -71,15 +100,13 @@ test("a chapter link imports the whole restricted study when the reader has acce
   expect(calls).toBe(0);
   await source.fill("https://lichess.org/study/" + id + "/chap0001#12");
   await modal.getByRole("button", { name: "Import study", exact: true }).click();
-  await expect(modal.getByRole("alert")).toContainText("Lichess denied access");
-  await modal.getByText("Use an access token instead", { exact: true }).click();
-  await modal.getByLabel("Lichess access token").fill("test-read-only");
-  await modal.getByRole("button", { name: "Import study", exact: true }).click();
+  await expect(modal.getByRole("alert")).toContainText("Connect to Lichess");
+  await expect(modal.locator('input[type="password"]')).toHaveCount(0);
+  await expect(modal.getByText(/access token/i)).toHaveCount(0);
+  await grantFreebaseAccess(page, context);
+  await modal.getByRole("button", { name: "Connect to Lichess", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Imported 2 chapters");
   expect(calls).toBe(2);
-  await page.getByRole("button", { name: "Import Lichess study", exact: true }).click();
-  await modal.getByText("Use an access token instead", { exact: true }).click();
-  await expect(modal.getByLabel("Lichess access token")).toHaveValue("");
 });
 
 test("empty directories and unsupported chapters leave the repertoire ready for another import", async ({ page }) => {
@@ -101,30 +128,7 @@ test("empty directories and unsupported chapters leave the repertoire ready for 
 
 test("Lichess sign-in lists owned and shared private studies and grants read-only access to the import", async ({ page, context }) => {
   const modal = await openImporter(page, "Repertoire");
-  const redirect = new URL(page.url());
-  let challenge = "";
-  await context.route("https://lichess.org/oauth?**", async route => {
-    const params = new URL(route.request().url()).searchParams;
-    expect(params.get("scope")).toBe("study:read");
-    expect(params.get("redirect_uri")).toBe(redirect.href);
-    expect(params.get("code_challenge_method")).toBe("S256");
-    challenge = params.get("code_challenge")!;
-    const callback = new URL(redirect);
-    callback.search = new URLSearchParams({ code: "authorized-code", state: params.get("state")! }).toString();
-    await route.fulfill({ status: 302, headers: { location: callback.href } });
-  });
-  await context.route("https://lichess.org/api/token", async route => {
-    const params = new URLSearchParams(route.request().postData()!);
-    const { createHash } = await import("node:crypto");
-    expect(createHash("sha256").update(params.get("code_verifier")!).digest("base64url")).toBe(challenge);
-    expect(params.get("code")).toBe("authorized-code");
-    expect(params.get("redirect_uri")).toBe(redirect.href);
-    await route.fulfill({ json: { access_token: "fixture-private-token" } });
-  });
-  await page.route("https://lichess.org/api/account", async route => {
-    expect(route.request().headers().authorization).toBe("Bearer fixture-private-token");
-    await route.fulfill({ json: { username: "Learner" } });
-  });
+  await grantFreebaseAccess(page, context);
   await page.route("https://lichess.org/api/study/**", async route => {
     expect(route.request().headers().authorization).toBe("Bearer fixture-private-token");
     const path = new URL(route.request().url()).pathname;
@@ -135,7 +139,7 @@ test("Lichess sign-in lists owned and shared private studies and grants read-onl
       name: shared ? "Shared preparation" : "My private preparation", id: shared ? id : "pRiv1234", updatedAt: 1700000000000,
     }) });
   });
-  await modal.getByRole("button", { name: "Connect Lichess" }).click();
+  await modal.getByRole("button", { name: "Connect to Lichess" }).click();
   await expect(modal.getByRole("button", { name: /Import My private preparation/ })).toBeVisible();
   await modal.getByRole("button", { name: "Shared with me" }).click();
   await modal.getByRole("button", { name: /Import Shared preparation/ }).click();
@@ -143,7 +147,7 @@ test("Lichess sign-in lists owned and shared private studies and grants read-onl
   await page.getByRole("button", { name: "Import Lichess study", exact: true }).click();
   await expect(modal.getByText("Connected as @Learner")).toBeVisible();
   await modal.getByRole("button", { name: "Disconnect" }).click();
-  await expect(modal.getByRole("button", { name: "Connect Lichess" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Connect to Lichess" })).toBeVisible();
 });
 
 test("declining Lichess consent keeps the private link ready to retry", async ({ page, context }) => {
@@ -156,8 +160,27 @@ test("declining Lichess consent keeps the private link ready to retry", async ({
     callback.search = new URLSearchParams({ error: "access_denied", state: params.get("state")! }).toString();
     await route.fulfill({ status: 302, headers: { location: callback.href } });
   });
-  await modal.getByRole("button", { name: "Connect Lichess" }).click();
+  await modal.getByRole("button", { name: "Connect to Lichess" }).click();
   await expect(modal.getByRole("alert")).toContainText("sign-in was declined");
   await expect(modal.getByLabel("Username or study link")).toHaveValue(link);
-  await expect(modal.getByRole("button", { name: "Connect Lichess" })).toBeEnabled();
+  await expect(modal.getByRole("button", { name: "Connect to Lichess" })).toBeEnabled();
+});
+
+test("reconnecting retries the selected private study after the previous authorization expires", async ({ page, context }) => {
+  const modal = await openImporter(page, "Get databases");
+  await grantFreebaseAccess(page, context);
+  await page.route("https://lichess.org/api/study/by/Learner", route => route.fulfill({
+    contentType: "application/x-ndjson", body: JSON.stringify({ id, name: "Private study", updatedAt: 1700000000000 }),
+  }));
+  let exports = 0;
+  await page.route("https://lichess.org/api/study/" + id + ".pgn?**", route => ++exports === 1
+    ? route.fulfill({ status: 401 })
+    : route.fulfill({ contentType: "application/x-chess-pgn", body: chapters }));
+  const connect = modal.getByRole("button", { name: "Connect to Lichess", exact: true });
+  await connect.click();
+  await modal.getByRole("button", { name: /Import Private study/ }).click();
+  await expect(modal.getByRole("alert")).toContainText("Connect to Lichess");
+  await connect.click();
+  await expect(page.getByRole("status")).toContainText("Imported 2 chapters");
+  expect(exports).toBe(2);
 });

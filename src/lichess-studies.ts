@@ -1,5 +1,7 @@
 import { lichessUsername } from "./lichess";
 
+export class StudySignInRequired extends Error {}
+
 export interface LichessStudy {
   id: string;
   name: string;
@@ -33,11 +35,11 @@ async function studyRequest(path: string, accept: string, token: string, signal:
   }
   if (response.status === 429) throw new Error("Lichess is limiting requests. Wait at least a minute before trying again.");
   if (response.status === 401)
-    throw new Error("Lichess denied access. Connect the account that owns this study or has been invited to it.");
+    throw new StudySignInRequired("Connect to Lichess with the account that has access to this study.");
   if (response.status === 403) {
     const detail = await response.json().catch(() => null);
     if (typeof detail?.error === "string" && /missing scope/i.test(detail.error))
-      throw new Error("This connection lacks study:read permission. Use Connect Lichess to grant read access to studies.");
+      throw new StudySignInRequired("Reconnect to Lichess to allow Freebase to read your studies.");
     throw new Error("Lichess denied this account access. Check study membership and the owner’s export settings.");
   }
   if (response.status === 404) throw new Error("Lichess could not find this username or study, or it is private.");
