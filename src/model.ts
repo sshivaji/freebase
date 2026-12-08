@@ -249,7 +249,8 @@ export function parseGame(pgn: string): GameTree {
   }
   if (
     headers.Variant &&
-    !["standard", "chess", "normal"].includes(headers.Variant.toLowerCase())
+    !["standard", "chess", "normal"].includes(headers.Variant.toLowerCase()) &&
+    !(headers.Variant.toLowerCase() === "from position" && headers.FEN)
   )
     throw new Error(`Unsupported variant: ${headers.Variant}`);
   const tree = blankGame(headers.FEN || START);

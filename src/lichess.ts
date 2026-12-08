@@ -2,10 +2,15 @@
 export const DEFAULT_LICHESS_GAMES = 100;
 export const MAX_LICHESS_GAMES = 10000;
 
-export function lichessRequest(input: string, count: number) {
+export function lichessUsername(input: string) {
   const username = input.trim().replace(/^@/, "");
   if (!/^[a-zA-Z0-9_-]{2,30}$/.test(username))
     throw new Error("Enter a Lichess username, using letters, numbers, underscores or hyphens.");
+  return username;
+}
+
+export function lichessRequest(input: string, count: number) {
+  const username = lichessUsername(input);
   if (!Number.isInteger(count) || count < 1 || count > MAX_LICHESS_GAMES)
     throw new Error(`Choose between 1 and ${MAX_LICHESS_GAMES.toLocaleString()} games.`);
   const params = new URLSearchParams({

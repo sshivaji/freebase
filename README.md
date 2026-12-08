@@ -33,6 +33,8 @@ Open **Get databases** from the sidebar. Drop in a PGN, PGN.GZ, EPD, ChessBase C
 
 ### Automatic TWIC database
 
+In **Repertoire** or **Get databases**, choose **Import Lichess study**. Enter a username to browse their studies, or paste a study or chapter link to import the whole study. Chapters, variations, and comments are stored on this device for offline use. For a private study, open **Private study access** and enter a Lichess token with `study:read` permission from an account that can view it.
+
 On [chesswizard.org/free](https://chesswizard.org/free/), choose **Download latest issue on startup** in **Get databases** to import new weekly issues of [The Week in Chess](https://theweekinchess.com/twic). The first download imports the latest issue. Subsequent checks also pick up missed issues from the last 12 available. Each issue gets its own searchable database. The local launcher enables the latest weekly download by default.
 
 **Get databases** shows download and import progress, **Pause TWIC**, **Retry TWIC**, and a **Download latest issue on startup** preference. Completed issues are reused without importing duplicates; interrupted imports retain completed batches and can resume. Each new weekly issue gets its own database. Deleting a TWIC database also disables automatic downloads, so it stays deleted until you explicitly request TWIC again. Imported games are available offline in the same browser profile and origin; choose a working database with **Save to** for your own analysis.

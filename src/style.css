@@ -1882,3 +1882,15 @@ tr:hover td {
   .fb-player-bottom { flex-wrap: wrap; }
   .fb-board-controls { flex-wrap: wrap; }
 }
+
+.fb-study-import form, .fb-study-import label { display: grid; gap: 8px; }
+.fb-study-import form { gap: 14px; }
+.fb-study-import form > button { justify-self: start; }
+.fb-study-import summary { cursor: pointer; }
+.fb-study-import details label, .fb-study-import section { margin-top: 14px; }
+.fb-study-import input { min-width: 0; width: 100%; }
+.fb-study-import ul { list-style: none; padding: 0; max-height: 34vh; overflow: auto; }
+.fb-study-import li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #dce3dd; padding: 8px 0; }
+.fb-study-import li strong { overflow-wrap: anywhere; }
+.fb-study-import li small { display: block; color: #56675e; }
+.fb-study-import [role="alert"] { color: #902e26; }
