@@ -38,6 +38,7 @@ import {
 } from "./model";
 import { mixedText } from "./pgn-stream";
 import { gameColumns, gameSortValue, compareGameValues, type GameSort, type SortValue } from "./game-sort";
+import { ScidReader, type ScidSource } from "./scid-reader";
 
 export interface BulkLibrary extends Library {
   storage?: "native-v1";
@@ -54,6 +55,8 @@ interface Segment {
   orders: Float64Array;
   filter: Blob;
   legacyEncoding?: boolean;
+  scid?: { source: string; first: number };
+  indexReady?: boolean;
   trees?: Record<string, TreeSummary>;
 }
 interface Block {
@@ -124,6 +127,7 @@ function brief(
 /** Large reference databases use bounded native batches, byte slices, dictionary
  * header indexes and binary position indexes. Existing row-based DBs remain readable. */
 export class BulkDatabase {
+  private readonly scid = new ScidReader();
   private scout = new ScoutIndex(() => this.open());
   private native = new BulkIndex();
   private catalogs = new Map<string, Promise<Catalog>>();
@@ -215,6 +219,7 @@ export class BulkDatabase {
     this.openingCache.clear();
   }
   private async openings(s: Segment, c: Catalog, rows: number[], requestId?: number) {
+    if (s.scid && !s.indexReady) return [];
     const unknown = (row: number) => needsOpening((name) => value(c, name, row));
     if (!rows.some(unknown)) return [];
     const key = `${s.id}:${s.version}`;
@@ -246,6 +251,12 @@ export class BulkDatabase {
     return possiblyContains(filter, key);
   }
   private async raw(ref: Ref, c?: Catalog, b?: Block) {
+    const scid = ref.segment.scid;
+    if (scid) {
+      const source = await this.read<ScidSource | undefined>("nativeBlocks", scid.source);
+      if (!source) throw new Error("The saved SCID files are missing for this database.");
+      return this.scid.pgn(source, scid.first + ref.row);
+    }
     const block = b || (await this.block(ref.segment)),
       meta = c || (await this.headers(ref.segment, block));
     return mixedText(
@@ -266,9 +277,11 @@ export class BulkDatabase {
     const b = await this.block(s),
       c = await this.headers(s, b),
       r = { segment: s, row: ref.row };
+    const pgn = await this.raw(r, c, b);
+    if (!pgn.trim()) throw new Error("This game’s moves could not be read from the database.");
     return {
       ...brief(r, c),
-      pgn: await this.raw(r, c, b),
+      pgn,
       positions: [],
       fingerprint: c.hashes[ref.row],
       nameGrams: [],

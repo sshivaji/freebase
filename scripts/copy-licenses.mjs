@@ -12,4 +12,4 @@ await writeFile(new URL("public/licenses/index.html", root), `<!doctype html><ht
 <style>body{font:16px/1.6 system-ui;max-width:800px;margin:40px auto;padding:0 20px}</style><h1>Freebase licenses</h1>
 <p><a href="freebase.txt">Freebase: GPL-3.0-or-later</a> · <a href="THIRD_PARTY.md">Third-party sources and notices</a></p>
 <ul>${[...packages, "zip.js", "un7z-opfs", "staunton", "simple-icons"].map((name) => `<li><a href="${name}.txt">${name}</a></li>`).join("")}</ul>
-<p>Each engine's Settings → Engine source link provides its source and license. Database converters, chess_db and Scoutfish source are included in the Freebase source repository.</p></html>`);
+<p>Each engine's Settings → Engine source link provides its source and license. Database converters, chess_db and Scoutfish source are included in the Freebase source repository. <a href="../scid/source.tar.gz">SCID decoder source and license</a>.</p></html>`);

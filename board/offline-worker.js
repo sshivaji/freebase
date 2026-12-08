@@ -11,6 +11,7 @@ self.addEventListener("install", event => {
       await caches.delete(cacheName);
       throw error;
     }
+    await self.skipWaiting();
   })());
 });
 
@@ -33,7 +34,14 @@ self.addEventListener("fetch", event => {
       const path = new URL(request.url).pathname;
       const base = new URL(scope).pathname;
       if (path === base || path === base + "index.html") {
-        return await cache.match(new URL("index.html", scope)) ?? fetch(request);
+        const saved = await cache.match(new URL("index.html", scope));
+        try {
+          const online = await fetch(request, { cache: "no-cache" });
+          return online.ok ? online : saved ?? online;
+        } catch (error) {
+          if (saved) return saved;
+          throw error;
+        }
       }
     }
     const hit = await cache.match(request);
