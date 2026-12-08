@@ -1770,24 +1770,51 @@ tr:hover td {
 .fb-collection-menu { margin: 8px 7px 0 0; }
 .fb-collection-menu > summary { padding: 4px 8px; border-color: transparent; }
 .fb-collection-menu > div { min-width: 143px; }
-.fb-database-sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.fb-database-source, .fb-existing-library { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--paper); }
-.fb-database-source h2 { margin: 0 0 10px; font-size: 16px; }
-.fb-database-source p, .fb-existing-library p { margin: 8px 0; font-size: 13px; }
-.fb-database-source .fb-twic { padding: 0; border: 0; margin: 10px 0 0; }
-.fb-database-source .fb-twic-title { justify-content: flex-start; flex-wrap: wrap; }
-.fb-database-source .fb-twic-title:not(:empty) { margin-bottom: 10px; }
-.fb-database-source .fb-actions { justify-content: flex-start; flex-wrap: wrap; }
-.fb-lumbras-install { margin-top: 10px; }
-.fb-database-file-source { grid-column: 1 / -1; }
-.fb-database-drop {
-  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
-  gap: 6px; width: 100%; min-height: 68px; padding: 14px;
-  border: 1px dashed var(--accent); background: #f1f5ee; color: var(--accent);
+.fb-database-sources { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.fb-database-source, .fb-existing-library, .fb-source-studies {
+  min-width: 0; border: 1px solid var(--border); border-radius: 14px; padding: clamp(18px, 2vw, 28px); background: var(--paper);
 }
-.fb-database-drop:not(:disabled):hover, .fb-database-drop[data-dragging="true"] { background: #e8f0e5; }
+.fb-database-source { grid-column: span 2; }
+.fb-database-source h2 { margin: 0 0 10px; font-size: 19px; letter-spacing: -.035em; }
+.fb-database-source p, .fb-existing-library p { margin: 8px 0 15px; font-size: 14px; }
+.fb-source-studies, .fb-database-file-source { grid-column: span 3; }
+.fb-source-studies {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
+  color: #fff9e9; background: #243d34; border-color: #263d34; min-height: 210px;
+}
+.fb-source-studies > div:first-child { max-width: 68%; z-index: 1; }
+.fb-source-studies h2 { margin: 0; font: 500 clamp(29px, 2.7vw, 44px)/1.1 Georgia, serif; letter-spacing: -.045em; }
+.fb-source-studies p { color: #e0e8d8; line-height: 1.5; font-size: 15px; margin: 10px 0 19px; max-width: 38ch; }
+.fb-source-studies button { background: #f6ead0; color: #25392e; border-color: #f6ead0; font-weight: 650; padding: 9px 13px; }
+.fb-source-studies button:not(:disabled):hover { background: #fff8e6; }
+.fb-source-studies button span { margin-left: 8px; }
+.fb-study-volumes { position: absolute; right: 4%; bottom: 9%; width: 23%; max-width: 135px; aspect-ratio: .72; transform: rotate(9deg); }
+.fb-study-volumes i { position: absolute; inset: 0; border-radius: 3px 7px 6px 3px; border-left: 5px solid #0002; box-shadow: 0 4px 8px #112a2540; }
+.fb-study-volumes i:first-child { background: #bb975b; transform: translate(-13%, 1%) rotate(-14deg); }
+.fb-study-volumes i:nth-child(2) { background: #92a995; transform: translate(-7%, -2%) rotate(-7deg); }
+.fb-study-volumes i:last-child {
+  overflow: hidden; background: #efe5ce url("./assets/providers/lichess.svg") center 43% / 47% auto no-repeat;
+}
+.fb-study-volumes i:last-child::after {
+  content: ""; position: absolute; inset: auto 0 6%; height: 15%;
+  background: repeating-conic-gradient(#ddcfb3 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.fb-database-drop {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; width: 100%; min-height: 68px;
+  padding: 14px; border: 1px dashed #94a397; background: #f3f6ef; color: var(--accent); border-radius: 8px;
+}
+.fb-database-drop:not(:disabled):hover, .fb-database-drop[data-dragging="true"] { background: #e4eee1; border-color: var(--accent); }
 .fb-database-drop span, .fb-database-file-source details { color: var(--muted); font-size: 13px; }
 .fb-database-file-source summary { cursor: pointer; }
+.fb-database-source:not(.fb-database-file-source) h2::before { content: ""; display: block; width: 34px; height: 3px; margin: 0 0 16px; background: #82978a; }
+.fb-database-source[aria-label="Lumbra’s Gigabase"] h2::before { background: #b59661; }
+.fb-database-source[aria-label="Online accounts"] h2::before { background: #8a9da8; }
+.fb-database-source .fb-twic { padding: 0; border: 0; margin: 10px 0 0; }
+.fb-database-source .fb-twic-title, .fb-database-source .fb-actions { justify-content: flex-start; flex-wrap: wrap; }
+.fb-database-source button { white-space: normal; overflow-wrap: anywhere; }
+.fb-database-source label:has(input[type="checkbox"]) { display: flex; flex-flow: row; align-items: baseline; gap: 7px; margin: 13px 0 9px; }
+.fb-database-source input[type="checkbox"] { width: auto; margin: 0; }
+.fb-lumbras-install { margin-top: 10px; }
 .fb-existing-library { grid-column: 1 / -1; }
 .fb-repertoire-chapters { margin-top: 19px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); }
 .fb-repertoire-chapters .fb-section-head { flex-wrap: wrap; border-bottom: 1px solid var(--border); }
@@ -1802,6 +1829,7 @@ tr:hover td {
   .fb-shell { grid-template-columns: 174px minmax(0, 1fr); }
   .fb-shell .fb-study { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; }
   .fb-database-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fb-database-source, .fb-source-studies { grid-column: span 1; }
 }
 @media (max-width: 760px) {
   .fb-shell, .fb-shell[data-collapsed="true"] { display: block; min-height: calc(100dvh - 47px); }
@@ -1883,16 +1911,33 @@ tr:hover td {
   .fb-board-controls { flex-wrap: wrap; }
 }
 
-.fb-study-import form, .fb-study-import label { display: grid; gap: 8px; }
-.fb-study-import form { gap: 14px; }
-.fb-study-import form > button { justify-self: start; }
-.fb-study-import section { margin-top: 14px; }
-.fb-study-import input { min-width: 0; width: 100%; }
-.fb-study-import ul { list-style: none; padding: 0; max-height: 34vh; overflow: auto; }
-.fb-study-import li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #dce3dd; padding: 8px 0; }
-.fb-study-import li strong { overflow-wrap: anywhere; }
-.fb-study-import li small { display: block; color: #56675e; }
-.fb-study-import [role="alert"] { color: #902e26; }
-
-.fb-study-import .fb-study-account { margin: 12px 0 16px; padding: 12px 14px; border: 1px solid #dce3dd; border-radius: 8px; }
-.fb-study-account .fb-actions { justify-content: flex-start; margin-top: 8px; }
+.fb-dialog:has(.fb-study-import) { padding: 0; max-width: 670px; background: #fffefa; }
+.fb-dialog:has(.fb-study-import) .fb-dialog-close { z-index: 1; }
+.fb-study-import { padding: clamp(16px, 3vw, 26px); }
+.fb-study-import-head { padding: 0 28px 16px 0; border-bottom: 1px solid var(--border); }
+.fb-study-import-head h2 { margin: 0 0 5px; font: 500 clamp(25px, 3vw, 32px)/1.2 Georgia, serif; color: #254433; letter-spacing: -.04em; }
+.fb-study-import-head p { margin: 0; }
+.fb-study-import .fb-study-account, .fb-study-list-tools, .fb-study-progress, .fb-study-import footer {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+}
+.fb-study-import .fb-study-account { margin: 16px 0; padding: 12px 14px; background: #f0f4eb; border-radius: 8px; }
+.fb-study-import small { display: block; color: #526355; font-size: 12px; }
+.fb-study-import form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.fb-study-import form label { flex: 1 1 275px; display: grid; gap: 5px; }
+.fb-study-import form textarea { min-height: 44px; height: 48px; margin: 0; font: inherit; font-size: 14px; }
+.fb-study-import form button { min-height: 42px; }
+.fb-study-import section h3 { font-size: 17px; margin: 20px 0 10px; }
+.fb-study-list-tools input { flex: 1 1 140px; min-width: 0; }
+.fb-study-import ul { list-style: none; padding: 0; margin: 8px 0; max-height: 32vh; overflow: auto; scrollbar-gutter: stable; }
+.fb-study-import li { border-bottom: 1px solid #e1e5da; }
+.fb-study-import .fb-study-choice, .fb-study-receipt li { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 10px; }
+.fb-study-import .fb-study-choice { cursor: pointer; margin: 0; }
+.fb-study-choice:has(:checked) { background: #e8f0e6; }
+.fb-study-choice:hover { background: #f0f4eb; }
+.fb-study-choice input { width: 17px; height: 17px; flex-shrink: 0; margin: 0; accent-color: #365c45; }
+.fb-study-import li strong { overflow-wrap: anywhere; font-size: 14px; color: #2d4437; }
+.fb-study-import [role="alert"] { color: #913b2b; }
+.fb-study-receipt li { justify-content: space-between; }
+.fb-study-progress { margin: 14px 0; padding: 8px 12px; background: #f1f4ed; border-left: 3px solid var(--accent); }
+.fb-study-import footer { padding-top: 8px; justify-content: flex-start; }
+.fb-study-import footer .primary { margin-left: auto; }

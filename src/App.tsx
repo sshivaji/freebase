@@ -68,7 +68,7 @@ import { readGameBookmark, saveGameBookmark, bookmarkPosition, restoreBookmarkPo
 import { gameColumns, type GameSort } from "./game-sort";
 import { FigurineMove } from "./FigurineMove";
 import type { StudyAccount } from "./lichess-study-auth";
-import { LichessStudyImport } from "./LichessStudyImport";
+import { LichessStudyImport, type SavedStudy } from "./LichessStudyImport";
 import { gameSources, type OnlineProvider } from "./online-import";
 import { databaseFileAccept, prepareDatabaseFiles } from "./database-files";
 
@@ -1423,48 +1423,46 @@ export function App() {
       cancelRef.current = null;
     }
   }
-  async function importLichessStudy(title: string, file: File) {
-    setDialog(null);
+  async function importLichessStudy(title: string, file: File, signal: AbortSignal): Promise<SavedStudy> {
     setJob(true);
     setError("");
     setNotice("");
     setImportReport(null);
-    setProgress({ message: "Saving study chapters on this device…" });
-    const controller = new AbortController();
-    cancelRef.current = () => controller.abort();
     let pendingStudy: Library | undefined;
     try {
-      const existing = new Set(libraries.filter(item => item.study).map(item => item.name));
+      const current = await db.request<Library[]>("libraries");
+      const existing = new Set(current.filter(item => item.study).map(item => item.name));
       let name = title;
       for (let copy = 2; existing.has(name); copy++) name = title + " (" + copy + ")";
+      signal.throwIfAborted();
       const study = await db.request<Library>("create", { name, study: true });
       pendingStudy = study;
-      controller.signal.throwIfAborted();
-      const task = db.request("import", { db: study.id, files: [file], skipDuplicates: false }, setProgress);
-      cancelRef.current = () => { controller.abort(); task.cancel(); };
-      const result = await task;
-      controller.signal.throwIfAborted();
-      setImportReport(result);
+      signal.throwIfAborted();
+      const task = db.request("import", { db: study.id, files: [file], skipDuplicates: false });
+      signal.addEventListener("abort", task.cancel, { once: true });
+      const result = await task.finally(() => signal.removeEventListener("abort", task.cancel));
+      if (result.cancelled || signal.aborted) throw new DOMException("Import stopped.", "AbortError");
       if (!result.imported) throw new Error(result.rejected[0]?.error || "This study contains no importable chapters.");
-      pendingStudy = undefined;
       await refresh();
-      setRepertoireSide("all");
-      openCollection(study.id, "repertoire");
-      const chapters = result.imported === 1 ? "chapter" : "chapters";
-      const skipped = result.rejectedCount ? ` ${result.rejectedCount} could not be imported. See the import report.` : "";
-      setNotice(`Imported ${result.imported} ${chapters} into “${name}”.${skipped}`);
+      pendingStudy = undefined;
+      return { id: study.id, name, chapters: result.imported, report: result.rejectedCount ? result : undefined };
     } catch (error) {
       if (pendingStudy) {
-        await db.request("deleteDatabase", { db: pendingStudy.id }).catch(handleError);
-        await refresh().catch(handleError);
+        await db.request("deleteDatabase", { db: pendingStudy.id });
+        await refresh();
       }
-      if (controller.signal.aborted) setNotice("Study import cancelled.");
-      else handleError(error);
+      throw error;
     } finally {
       setJob(false);
-      setProgress(null);
-      cancelRef.current = null;
     }
+  }
+  function openImportedStudy(study: SavedStudy) {
+    setDialog(null);
+    setRepertoireSide("all");
+    openCollection(study.id, "repertoire");
+    setImportReport(study.report || null);
+    const skipped = study.report ? ` ${study.report.rejectedCount} could not be imported. See the import report.` : "";
+    setNotice(`Imported ${study.chapters} ${study.chapters === 1 ? "chapter" : "chapters"} into “${study.name}”.${skipped}`);
   }
   async function importOnlineGames(provider: OnlineProvider) {
     if (job) return;
@@ -2005,7 +2003,7 @@ export function App() {
               </details>}
             </div>}
             {view === "repertoire" && <div className="fb-actions">
-              <button disabled={job || loading} onClick={() => setDialog("lichessStudy")}>Import Lichess study</button>
+              <button disabled={job || loading} onClick={() => setDialog("lichessStudy")}>Import Lichess studies</button>
               <button className="primary" disabled={job || loading} onClick={() => createCollection(true)}>New study</button>
             </div>}
             {view === "preparation" && <label className="fb-preparation-database">Game database
@@ -2485,6 +2483,14 @@ export function App() {
               <p>This preview address has its own storage. Open the original Freebase address in the browser profile you used to save your databases.</p>
               <a href={existingLibrary.href} target="_blank" rel="noreferrer">Open existing Freebase library</a>
             </div>}
+            <section className="fb-source-studies" aria-labelledby="fb-source-studies-title">
+              <div>
+                <h2 id="fb-source-studies-title">Lichess studies</h2>
+                <p>Bring a whole set of studies into your repertoire, with chapters, variations and notes.</p>
+                <button disabled={job || loading} onClick={() => setDialog("lichessStudy")}>Import Lichess studies <span aria-hidden="true">→</span></button>
+              </div>
+              <div className="fb-study-volumes" aria-hidden="true"><i/><i/><i/></div>
+            </section>
             <section className="fb-database-source fb-database-file-source" aria-labelledby="fb-database-file-title">
               <h2 id="fb-database-file-title">From your device</h2>
               <button type="button" className="fb-database-drop" aria-label="Import files" disabled={job || loading}
@@ -2505,9 +2511,9 @@ export function App() {
                   setDraggingDatabaseFiles(false);
                   void openFiles([...event.dataTransfer.files]);
                 }}>
-                <strong>Import files</strong><span>or drop them here</span>
+                <strong>Choose files</strong><span>or drag them here</span>
               </button>
-              <p>PGN, EPD, ChessBase CBV or CBH, ZIP, and PGN.GZ. Freebase creates a database in this browser.</p>
+              <p>PGN, EPD, ChessBase CBV or CBH, ZIP and PGN.GZ.</p>
               <details><summary>Importing ChessBase CBH files?</summary><p>Select the CBH and its matching CBG, CBP and CBT files together.</p></details>
             </section>
             <section className="fb-database-source" aria-label="The Week in Chess">
@@ -2529,11 +2535,6 @@ export function App() {
               <h2>Lumbra’s Gigabase</h2>
               <LumbrasDownload ready={!loading} library={lumbras} onChange={() => void refresh().catch(handleError)}
                 onOpen={id => openCollection(id, "library")} />
-            </section>
-            <section className="fb-database-source" aria-label="Lichess studies">
-              <h2>Lichess studies</h2>
-              <p>Copy a study into your repertoire by username or study link.</p>
-              <button disabled={job || loading} onClick={() => setDialog("lichessStudy")}>Import Lichess study</button>
             </section>
             <section className="fb-database-source" aria-label="Online accounts">
               <h2>Online accounts</h2>
@@ -3088,7 +3089,7 @@ export function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={dialog === "lichessStudy" ? "Import a Lichess study" : dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog === "saveChapter" ? "Save chapter" : dialog === "boardAppearance" ? "2D board appearance" : dialog}
+            aria-label={dialog === "lichessStudy" ? "Import Lichess studies" : dialog === "newCollection" ? newStudy ? "New study" : "New database" : dialog === "saveChapter" ? "Save chapter" : dialog === "boardAppearance" ? "2D board appearance" : dialog}
             className={`fb-dialog${dialog === "boardAppearance" ? " fb-theme-dialog" : ""}`}
           >
             <button
@@ -3147,7 +3148,7 @@ export function App() {
               </label>
               <button className="primary" type="submit" disabled={job || !title.trim()}>Create</button>
             </form>}
-            {dialog === "lichessStudy" && <LichessStudyImport onImport={importLichessStudy} account={studyAccount} setAccount={setStudyAccount} />}
+            {dialog === "lichessStudy" && <LichessStudyImport onImport={importLichessStudy} onOpen={openImportedStudy} account={studyAccount} setAccount={setStudyAccount} />}
             {dialog === "pattern" && <PatternSearch fen={node.fen} value={search.scout} onCancel={() => setDialog(null)} onApply={(scout) => { setDialog(null); setFilter({ ...search, scout }); }} />}
             {dialog === "jumpGame" && <form onSubmit={(event) => {
               event.preventDefault(); const index = Number(jumpGame) - 1;

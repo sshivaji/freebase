@@ -1,6 +1,7 @@
 import { lichessUsername } from "./lichess";
 
 export class StudySignInRequired extends Error {}
+export class StudyRateLimit extends Error {}
 
 export interface LichessStudy {
   id: string;
@@ -33,7 +34,7 @@ async function studyRequest(path: string, accept: string, token: string, signal:
     if (signal.aborted) throw error;
     throw new Error("Could not reach Lichess. Check your connection and try again.");
   }
-  if (response.status === 429) throw new Error("Lichess is limiting requests. Wait at least a minute before trying again.");
+  if (response.status === 429) throw new StudyRateLimit("Lichess is limiting requests. Wait at least a minute before trying again.");
   if (response.status === 401)
     throw new StudySignInRequired("Connect to Lichess with the account that has access to this study.");
   if (response.status === 403) {

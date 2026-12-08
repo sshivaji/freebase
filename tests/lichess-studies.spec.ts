@@ -22,8 +22,8 @@ const chapters = `[Event "Plans: Advance"]
 async function openImporter(page: Page, via: "Get databases" | "Repertoire") {
   await page.goto("./");
   await page.getByRole("button", { name: via, exact: true }).first().click();
-  await page.getByRole("button", { name: "Import Lichess study", exact: true }).click();
-  return page.getByRole("dialog", { name: "Import a Lichess study" });
+  await page.getByRole("button", { name: "Import Lichess studies", exact: true }).click();
+  return page.getByRole("dialog", { name: "Import Lichess studies" });
 }
 
 async function grantFreebaseAccess(page: Page, context: BrowserContext) {
@@ -67,7 +67,8 @@ test("browse by owner, choose between matching titles, reopen annotated variatio
   await modal.getByRole("button", { name: "Find studies" }).click();
   await expect(modal.getByRole("heading", { name: "2 studies by @Learner" })).toBeVisible();
   await modal.getByLabel("Filter studies").fill(id);
-  await modal.getByRole("button", { name: "Import Plans (" + id + ")", exact: true }).click();
+  await modal.getByRole("checkbox", { name: "Plans (" + id + ")", exact: true }).check();
+  await modal.getByRole("button", { name: "Import 1 study", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Imported 2 chapters into “Plans”");
   await page.reload();
   const saved = page.getByRole("region", { name: "Repertoire chapters" });
@@ -122,8 +123,9 @@ test("empty directories and unsupported chapters leave the repertoire ready for 
   await source.fill("lichess.org/study/" + id);
   await modal.getByRole("button", { name: "Import study", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Unsupported variant: Atomic");
+  await modal.getByRole("button", { name: "Close dialog", exact: true }).click();
   await expect(page.getByText("No studies yet", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Import Lichess study" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Import Lichess studies" })).toBeEnabled();
 });
 
 test("Lichess sign-in lists owned and shared private studies and grants read-only access to the import", async ({ page, context }) => {
@@ -140,11 +142,12 @@ test("Lichess sign-in lists owned and shared private studies and grants read-onl
     }) });
   });
   await modal.getByRole("button", { name: "Connect to Lichess" }).click();
-  await expect(modal.getByRole("button", { name: /Import My private preparation/ })).toBeVisible();
+  await expect(modal.getByRole("checkbox", { name: /My private preparation/ })).toBeVisible();
   await modal.getByRole("button", { name: "Shared with me" }).click();
-  await modal.getByRole("button", { name: /Import Shared preparation/ }).click();
+  await modal.getByRole("checkbox", { name: /Shared preparation/ }).check();
+  await modal.getByRole("button", { name: "Import 1 study" }).click();
   await expect(page.getByRole("status")).toContainText("Imported 2 chapters");
-  await page.getByRole("button", { name: "Import Lichess study", exact: true }).click();
+  await page.getByRole("button", { name: "Import Lichess studies", exact: true }).click();
   await expect(modal.getByText("Connected as @Learner")).toBeVisible();
   await modal.getByRole("button", { name: "Disconnect" }).click();
   await expect(modal.getByRole("button", { name: "Connect to Lichess" })).toBeVisible();
@@ -178,9 +181,98 @@ test("reconnecting retries the selected private study after the previous authori
     : route.fulfill({ contentType: "application/x-chess-pgn", body: chapters }));
   const connect = modal.getByRole("button", { name: "Connect to Lichess", exact: true });
   await connect.click();
-  await modal.getByRole("button", { name: /Import Private study/ }).click();
+  await modal.getByRole("checkbox", { name: /Private study/ }).check();
+  await modal.getByRole("button", { name: "Import 1 study" }).click();
   await expect(modal.getByRole("alert")).toContainText("Connect to Lichess");
   await connect.click();
   await expect(page.getByRole("status")).toContainText("Imported 2 chapters");
   expect(exports).toBe(2);
+});
+
+test("select studies across filters and import identical titles as separate offline repertoires", async ({ page, context }) => {
+  const ids = ["plans001", "plans002", "third003"];
+  const exported: string[] = [];
+  await page.route("https://lichess.org/api/study/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/by/Learner")) return route.fulfill({ body: ids.map(id => JSON.stringify({ name: "Plans", id })).join("\n") });
+    const exportedId = path.split("/").pop()!.split(".")[0];
+    exported.push(exportedId);
+    return route.fulfill({ body: chapters.replace('ChapterName "Advance"', 'ChapterName "' + exportedId + '"') });
+  });
+  const modal = await openImporter(page, "Get databases");
+  await modal.getByLabel("Username or study links").fill("Learner");
+  await modal.getByRole("button", { name: "Find studies" }).click();
+  await modal.getByRole("checkbox", { name: /plans002/ }).check();
+  await modal.getByLabel("Filter studies").fill("plans001");
+  await modal.getByRole("button", { name: "Select matches" }).click();
+  await modal.getByRole("button", { name: "Import 2 studies" }).click();
+  await expect(modal.getByRole("heading", { name: "2 of 2 studies imported" })).toBeVisible();
+  expect(exported).toEqual(ids.slice(0, 2));
+  await expect(modal.getByRole("button", { name: "Open Plans", exact: true })).toBeVisible();
+  await modal.getByRole("button", { name: "Open Plans (2)", exact: true }).click();
+  await page.reload();
+  const saved = page.getByRole("region", { name: "Repertoire chapters" });
+  await expect(saved.locator(".fb-chapter-name")).toHaveText(["plans002", "Pawn ending"]);
+  await context.setOffline(true);
+  await page.locator(".fb-card-open").filter({ has: page.getByText("Plans", { exact: true }) }).click();
+  await expect(saved.locator(".fb-chapter-name")).toHaveText(["plans001", "Pawn ending"]);
+});
+
+test("pasted links deduplicate chapters, keep successes and retry the remaining study", async ({ page }) => {
+  const calls: string[] = [];
+  await page.route("https://lichess.org/api/study/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path);
+    if (path.endsWith("retry002.pgn") && calls.length === 2) return route.fulfill({ status: 404 });
+    return route.fulfill({ body: chapters });
+  });
+  const modal = await openImporter(page, "Get databases");
+  await modal.getByLabel("Username or study links").fill(
+    "https://lichess.org/study/first001\nhttps://lichess.org/study/first001/chapter1 https://lichess.org/study/retry002");
+  await modal.getByRole("button", { name: "Import linked studies" }).click();
+  await expect(modal.getByRole("alert")).toContainText("could not find");
+  await expect(modal.getByRole("heading", { name: "1 of 2 studies imported" })).toBeVisible();
+  await modal.getByRole("button", { name: "Retry remaining" }).click();
+  await expect(modal.getByRole("heading", { name: "2 of 2 studies imported" })).toBeVisible();
+  expect(calls).toEqual(["/api/study/first001.pgn", "/api/study/retry002.pgn", "/api/study/retry002.pgn"]);
+});
+
+test("a batch resumes after consent without downloading its public study twice", async ({ page, context }) => {
+  const modal = await openImporter(page, "Get databases");
+  await grantFreebaseAccess(page, context);
+  const calls: string[] = [];
+  await page.route("https://lichess.org/api/study/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path);
+    if (path.endsWith("secret02.pgn") && !route.request().headers().authorization) return route.fulfill({ status: 401 });
+    return route.fulfill({ body: chapters });
+  });
+  await modal.getByLabel("Username or study links").fill("lichess.org/study/public01 lichess.org/study/secret02");
+  await modal.getByRole("button", { name: "Import linked studies" }).click();
+  await modal.getByRole("button", { name: "Connect to Lichess" }).click();
+  await expect(modal.getByRole("heading", { name: "2 of 2 studies imported" })).toBeVisible();
+  expect(calls).toEqual(["/api/study/public01.pgn", "/api/study/secret02.pgn", "/api/study/secret02.pgn"]);
+});
+
+test("cancelling a download keeps the first study and leaves the rest available to retry", async ({ page }) => {
+  const calls: string[] = [];
+  let release: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("https://lichess.org/api/study/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path);
+    if (calls.length === 2) await held;
+    await route.fulfill({ body: chapters }).catch(() => {});
+  });
+  const modal = await openImporter(page, "Repertoire");
+  await modal.getByLabel("Username or study links").fill("lichess.org/study/first001 lichess.org/study/second02");
+  await modal.getByRole("button", { name: "Import linked studies" }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  try {
+    await modal.getByRole("button", { name: "Cancel" }).click();
+    await expect(modal.getByRole("button", { name: "Retry remaining" })).toBeEnabled();
+  } finally { release!(); }
+  await modal.getByRole("button", { name: "Retry remaining" }).click();
+  await expect(modal.getByRole("heading", { name: "2 of 2 studies imported" })).toBeVisible();
+  expect(calls).toEqual(["/api/study/first001.pgn", "/api/study/second02.pgn", "/api/study/second02.pgn"]);
 });
