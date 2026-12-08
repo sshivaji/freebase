@@ -1894,3 +1894,6 @@ tr:hover td {
 .fb-study-import li strong { overflow-wrap: anywhere; }
 .fb-study-import li small { display: block; color: #56675e; }
 .fb-study-import [role="alert"] { color: #902e26; }
+
+.fb-study-import .fb-study-account { margin: 12px 0 16px; padding: 12px 14px; border: 1px solid #dce3dd; border-radius: 8px; }
+.fb-study-account .fb-actions { justify-content: flex-start; margin-top: 8px; }

@@ -67,6 +67,7 @@ import type { NavigationRequest } from "./game-navigation";
 import { readGameBookmark, saveGameBookmark, bookmarkPosition, restoreBookmarkPosition, type GameBookmark } from "./resume-game";
 import { gameColumns, type GameSort } from "./game-sort";
 import { FigurineMove } from "./FigurineMove";
+import type { StudyAccount } from "./lichess-study-auth";
 import { LichessStudyImport } from "./LichessStudyImport";
 import { gameSources, type OnlineProvider } from "./online-import";
 import { databaseFileAccept, prepareDatabaseFiles } from "./database-files";
@@ -301,6 +302,7 @@ export function App() {
   useEffect(() => {
     if (dialog === "headers") setHeaderDraft({ ...wsRef.current.tree.headers });
   }, [dialog]);
+  const [studyAccount, setStudyAccount] = useState<StudyAccount>();
   const [onlineUsers, setOnlineUsers] = useState<Record<OnlineProvider, string>>({ lichess: "", chesscom: "" }),
     [onlineCount, setOnlineCount] = useState("100"),
     [onlineError, setOnlineError] = useState("");
@@ -3145,7 +3147,7 @@ export function App() {
               </label>
               <button className="primary" type="submit" disabled={job || !title.trim()}>Create</button>
             </form>}
-            {dialog === "lichessStudy" && <LichessStudyImport onImport={importLichessStudy} />}
+            {dialog === "lichessStudy" && <LichessStudyImport onImport={importLichessStudy} account={studyAccount} setAccount={setStudyAccount} />}
             {dialog === "pattern" && <PatternSearch fen={node.fen} value={search.scout} onCancel={() => setDialog(null)} onApply={(scout) => { setDialog(null); setFilter({ ...search, scout }); }} />}
             {dialog === "jumpGame" && <form onSubmit={(event) => {
               event.preventDefault(); const index = Number(jumpGame) - 1;

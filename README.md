@@ -31,9 +31,11 @@ The desktop launcher installs Electron on first use and builds the app into `des
 
 Open **Get databases** from the sidebar. Drop in a PGN, PGN.GZ, EPD, ChessBase CBV or CBH, or a ZIP containing supported files. For CBH, select the matching CBG, CBP and CBT files together. The same page downloads TWIC and Lumbra’s recent tournament games and lets you import games by Lichess or Chess.com username.
 
-### Automatic TWIC database
+### Import Lichess studies
 
-In **Repertoire** or **Get databases**, choose **Import Lichess study**. Enter a username to browse their studies, or paste a study or chapter link to import the whole study. Chapters, variations, and comments are stored on this device for offline use. For a private study, open **Private study access** and enter a Lichess token with `study:read` permission from an account that can view it.
+In **Repertoire** or **Get databases**, choose **Import Lichess study**. Enter a username to browse their studies, or paste a study or chapter link to import the whole study. Chapters, variations, and comments are stored on this device for offline use. For private studies, choose **Connect Lichess** and approve read access. **My studies** shows your own studies, and **Shared with me** shows studies you contribute to. The connection lasts until you disconnect or reload the tab. You can also paste a personal token with `study:read` permission.
+
+### Automatic TWIC database
 
 On [chesswizard.org/free](https://chesswizard.org/free/), choose **Download latest issue on startup** in **Get databases** to import new weekly issues of [The Week in Chess](https://theweekinchess.com/twic). The first download imports the latest issue. Subsequent checks also pick up missed issues from the last 12 available. Each issue gets its own searchable database. The local launcher enables the latest weekly download by default.
 

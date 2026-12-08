@@ -32,15 +32,22 @@ async function studyRequest(path: string, accept: string, token: string, signal:
     throw new Error("Could not reach Lichess. Check your connection and try again.");
   }
   if (response.status === 429) throw new Error("Lichess is limiting requests. Wait at least a minute before trying again.");
-  if (response.status === 401 || response.status === 403)
-    throw new Error("Lichess denied access. For a private study, enter a study:read token from an account with access.");
+  if (response.status === 401)
+    throw new Error("Lichess denied access. Connect the account that owns this study or has been invited to it.");
+  if (response.status === 403) {
+    const detail = await response.json().catch(() => null);
+    if (typeof detail?.error === "string" && /missing scope/i.test(detail.error))
+      throw new Error("This connection lacks study:read permission. Use Connect Lichess to grant read access to studies.");
+    throw new Error("Lichess denied this account access. Check study membership and the owner’s export settings.");
+  }
   if (response.status === 404) throw new Error("Lichess could not find this username or study, or it is private.");
   if (!response.ok) throw new Error(`Lichess returned HTTP ${response.status}. Try again later.`);
   return response;
 }
 
-export async function listLichessStudies(username: string, token: string, signal: AbortSignal): Promise<LichessStudy[]> {
-  const response = await studyRequest("by/" + encodeURIComponent(lichessUsername(username)), "application/x-ndjson", token, signal);
+export async function listLichessStudies(source: { username: string } | { shared: true }, token: string, signal: AbortSignal): Promise<LichessStudy[]> {
+  const path = "shared" in source ? "member" : "by/" + encodeURIComponent(lichessUsername(source.username));
+  const response = await studyRequest(path, "application/x-ndjson", token, signal);
   const lines = (await response.text()).trim();
   if (!lines) return [];
   return lines.split(/\r?\n/).filter(line => line.trim()).map(line => {
