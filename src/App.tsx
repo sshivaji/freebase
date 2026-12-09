@@ -70,6 +70,7 @@ import { FigurineMove } from "./FigurineMove";
 import type { StudyAccount } from "./lichess-study-auth";
 import { LichessStudyImport, type SavedStudy } from "./LichessStudyImport";
 import { DatabaseIcon } from "./DatabaseIcon";
+import twicLogo from "./assets/providers/twic.ico";
 import { GameSourcePanel } from "./GameSourcePanel";
 import { gameSources, type OnlineProvider } from "./online-import";
 import { databaseFileAccept, prepareDatabaseFiles } from "./database-files";
@@ -2538,7 +2539,7 @@ export function App() {
                 <details><summary>Importing ChessBase CBH files?</summary><p>Select the CBH and its matching CBG, CBP and CBT files together.</p></details>
               </section>
               <section className="fb-database-source" aria-label="The Week in Chess">
-                <h2><DatabaseIcon name="newspaper"/>The Week in Chess</h2>
+                <h2><span className="fb-twic-mark" aria-hidden="true"><img src={twicLogo} alt="" width="16" height="16"/><b>TWIC</b></span>The Week in Chess</h2>
                 <p>Weekly collections of recent tournament games.</p>
                 <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
                   onOpen={id => openCollection(id, "library")} onReady={async (twic) => {

@@ -4,7 +4,6 @@ const paths = {
   collection: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM7 12h9m-9 3h6",
   upload: "M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5",
   files: "M8 2h8l4 4v12H8ZM16 2v5h4M4 7v15h12",
-  newspaper: "M5 5V3h16v15a3 3 0 0 1-3 3H5a2 2 0 0 1-2-2V8h4v11a2 2 0 0 1-2 2m5-14h8m-8 4h3v4h-3zm6 0h2m-2 4h2",
   database: "M20 6c0 2-3.6 3.5-8 3.5S4 8 4 6s3.6-3.5 8-3.5S20 4 20 6Zm0 0v12c0 2-3.6 3.5-8 3.5S4 20 4 18V6m0 6c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
   open: "M3 17V6a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v2M3 19l3-8h16l-3 8H3Z",

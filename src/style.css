@@ -1808,6 +1808,11 @@ tr:hover td {
 .fb-database-source + .fb-database-source { border-left: 1px solid var(--border); }
 .fb-database-source h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: clamp(16px, 1.4vw, 20px); letter-spacing: -.035em; }
 .fb-database-source h2 .fb-db-icon { width: 34px; height: 34px; padding: 7px; border-radius: 8px; background: #e8eef0; color: #486778; }
+.fb-twic-mark {
+  display: inline-flex; flex: none; flex-direction: column; align-items: center; justify-content: center;
+  width: 34px; height: 34px; gap: 1px; border: 1px solid #c3c9c1; border-radius: 6px; background: #fff;
+}
+.fb-twic-mark b { color: #292d29; font: bold 9px/1 Georgia, serif; letter-spacing: .025em; }
 .fb-database-file-source h2 .fb-db-icon { background: #ebefe5; color: #4c6042; }
 .fb-database-source:last-child h2 .fb-db-icon { background: #f5ecdd; color: #806034; }
 .fb-database-source p, .fb-existing-library p { margin: 8px 0 12px; font-size: 13px; line-height: 1.5; }
