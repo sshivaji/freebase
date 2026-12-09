@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { MAX_TWIC_BYTES, MAX_TWIC_ZIP_BYTES, TWIC_SOURCE, validateTwicManifest, type TwicManifest } from '../src/twic-manifest';
 
-const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+const CHECK_INTERVAL = 60 * 60 * 1000;
 export function twicIssues(html: string) {
-  const issues = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].flatMap(row => {
-    const cells = [...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>m[1].trim());
+  // TWIC's archive has rows with a closing </tr> but no opening tag.
+  const issues = html.split(/<\/tr>/i).flatMap(row => {
+    const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>m[1].trim());
     const issue = Number(cells[0]), published = cells[1], games = Number(cells[5]?.replaceAll(',', ''));
     if (!Number.isSafeInteger(issue) || issue < 1 || issue > 100000 || !/^\d{4}-\d{2}-\d{2}$/.test(published || '') ||
         !Number.isSafeInteger(games) || games < 1 || !cells[3]?.includes(`/zips/twic${issue}g.zip`)) return [];
@@ -74,8 +75,8 @@ async function boundedDownload(url: string, limit: number, fetcher: typeof fetch
   finally {reader.releaseLock();}
   return Buffer.concat(parts);
 }
-export async function fetchTwicIssues(fetcher = fetch) {
-  return twicIssues((await boundedDownload(TWIC_SOURCE, 2 * 1024 * 1024, fetcher)).toString('utf8'));
+export async function fetchTwicIssues(fetcher = fetch, url = TWIC_SOURCE) {
+  return twicIssues((await boundedDownload(url, 2 * 1024 * 1024, fetcher)).toString('utf8'));
 }
 export function fetchTwicZip(issue: number, fetcher = fetch) {
   return boundedDownload(`https://theweekinchess.com/zips/twic${issue}g.zip`, MAX_TWIC_ZIP_BYTES, fetcher);

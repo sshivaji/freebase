@@ -2,11 +2,13 @@ import type { Plugin, Connect } from 'vite';
 import { join } from 'node:path';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { twicArchiveService } from './twic-catalog';
 import { TwicSource } from './twic-source';
 
 /** Personal local downloads, using the existing Vite listener. No public proxy,
  * build output, credentials, arbitrary URLs, or separately running service. */
 export function twicDownloads():Plugin {
+  const archive = twicArchiveService();
   let prefix:string, directory:string, source:TwicSource;
   const middleware:Connect.NextHandleFunction=async(req,res,next)=> {
     const path=(req.url || '').split('?')[0];
@@ -15,6 +17,7 @@ export function twicDownloads():Plugin {
     res.setHeader('Cache-Control','no-store');
     if(process.env.FREEBASE_TWIC==='0') {res.statusCode=204;res.end();return;}
     const file=path.slice(prefix.length);
+    if (file === 'catalog.json' || file.endsWith('g.zip')) return archive(file,req,res);
     try {
       if(file==='latest.json') {
         res.setHeader('Content-Type','application/json');

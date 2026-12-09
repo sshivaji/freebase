@@ -1827,6 +1827,14 @@ tr:hover td {
 .fb-database-file-source summary { cursor: pointer; }
 .fb-database-source .fb-twic { padding: 0; border: 0; margin: 10px 0 0; font-size: 13px; }
 .fb-database-source .fb-twic-title, .fb-database-source .fb-actions { justify-content: flex-start; flex-wrap: wrap; }
+.fb-twic-picker { margin: 12px 0; border-block: 1px solid var(--border); padding-block: 9px; }
+.fb-twic-picker summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.fb-twic-picker summary .fb-db-icon { width: 16px; height: 16px; vertical-align: middle; margin-right: 6px; }
+.fb-twic-batch { padding: 5px 0; }
+.fb-twic-batch label { flex-direction: column; align-items: stretch; font-size: 12px; font-weight: 600; }
+.fb-twic-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fb-twic-batch input, .fb-twic-batch select { width: 100%; min-width: 0; }
+.fb-twic-batch small { color: var(--muted); font-size: 12px; }
 .fb-database-source label:has(input[type="checkbox"]) { display: flex; flex-flow: row; align-items: baseline; gap: 7px; margin: 13px 0 9px; }
 .fb-database-source input[type="checkbox"] { width: auto; margin: 0; }
 .fb-existing-library { padding: 16px; }

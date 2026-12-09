@@ -76,7 +76,7 @@ test('network errors can be retried; deleting an issue disables automatic reimpo
   await page.getByRole('button',{name:'Delete database',exact:true}).click();
   await expect(savedDatabase(page, 'TWIC 1666')).toHaveCount(0);
   await downloadsPage(page).click();
-  await expect(page.getByRole('checkbox',{name:'Download latest issue on startup'})).not.toBeChecked();
+  await expect(page.getByRole('checkbox',{name:'Keep TWIC up to date automatically'})).not.toBeChecked();
   await page.reload();
   await expect(savedDatabase(page, 'My games')).toBeVisible();
   await expect(savedDatabase(page, 'TWIC 1666')).toHaveCount(0);
@@ -145,7 +145,7 @@ test('Get databases can download and open the latest TWIC issue on demand', asyn
   await page.goto('./');
   await downloadsPage(page).click();
   const twic = page.getByRole('region', {name:'The Week in Chess', exact:true});
-  await expect(twic.getByRole('checkbox', {name:'Download latest issue on startup'})).not.toBeChecked();
+  await expect(twic.getByRole('checkbox', {name:'Keep TWIC up to date automatically'})).not.toBeChecked();
   expect(downloads()).toBe(0);
   await twic.getByRole('button', {name:'Download latest issue', exact:true}).click();
   await twic.getByRole('button', {name:'Open TWIC 1666', exact:true}).click();
@@ -190,4 +190,47 @@ test('an unusable archive keeps the user on Get databases with no empty collecti
   await expect(page.getByRole('alert')).toContainText('Could not open “Broken.zip”');
   await expect(page.getByRole('heading', {name:'Get databases', exact:true})).toBeVisible();
   expect((await libraries(page)).map((library: {name: string}) => library.name)).toEqual(['My games']);
+});
+
+test('archive ranges skip saved issues, retry the same batch and catch up on reconnect', async ({page,context}) => {
+  let latest = 1666, failIssue = 1664;
+  const downloaded:number[] = [];
+  await routes(context, {issue:() => latest});
+  await context.route('**/data/twic/catalog.json', route => route.fulfill({ json: {
+    checkedAt:Date.now(), issues:Array.from({length:latest-1649}, (_,i)=>manifest(latest-i)),
+  }}));
+  await context.route(/\/data\/twic\/twic\d+g\.zip$/, async route => {
+    const issue = Number(/twic(\d+)g\.zip/.exec(route.request().url())![1]);
+    downloaded.push(issue);
+    if (issue === failIssue) return route.fulfill({status:503});
+    const zip = new ZipWriter(new Uint8ArrayWriter(), {useWebWorkers:false});
+    await zip.add(`twic${issue}.pgn`, new TextReader(pgn));
+    return route.fulfill({contentType:'application/zip',body:Buffer.from(await zip.close())});
+  });
+  await startWithTwic(page);
+  await downloadsPage(page).click();
+  const twic = page.getByRole('region', {name:'TWIC games'});
+  await twic.getByText('Download more issues', {exact:true}).click();
+  await expect(twic).toContainText('1663–1666');
+  await expect(twic).toContainText('1 already saved');
+  await twic.getByRole('button', {name:'Download 3 issues',exact:true}).click();
+  await expect(twic).toContainText('TWIC 1664 download failed');
+  failIssue = 0;
+  await twic.getByRole('button', {name:'Retry TWIC'}).click();
+  await expect(twic).toContainText('2 downloaded · 2 already saved');
+  expect(downloaded).toEqual([1663,1664,1664,1665]);
+  await twic.getByLabel('Issues to download').selectOption('range');
+  await twic.getByLabel('From issue').fill('1651');
+  await twic.getByLabel('Through issue').fill('1650');
+  await expect(twic.getByRole('button', {name:'Download issues',exact:true})).toBeDisabled();
+  await twic.getByLabel('Through issue').fill('1651');
+  await twic.getByRole('button', {name:'Download 1 issue',exact:true}).click();
+  await expect(twic.getByRole('button', {name:'Open TWIC 1651'})).toBeVisible();
+  await expect(twic).toContainText('1 downloaded · 0 already saved');
+  latest=1669;
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(twic.getByRole('button', {name:'Open TWIC 1669'})).toBeVisible();
+  await expect(twic).toContainText('3 downloaded · 0 already saved');
+  expect(downloaded).toEqual([1663,1664,1664,1665,1651,1667,1668]);
+  expect((await libraries(page)).filter((lib:any)=>lib.twic?.complete)).toHaveLength(8);
 });

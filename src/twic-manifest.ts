@@ -6,6 +6,11 @@ export interface TwicIssue {
   published: string;
   games: number;
 }
+export interface TwicCatalog {
+  checkedAt: number;
+  issues: TwicIssue[];
+  historyUnavailable?: boolean;
+}
 export interface TwicManifest extends TwicIssue {
   format: 1;
   file: string;

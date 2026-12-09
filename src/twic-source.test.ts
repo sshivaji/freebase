@@ -26,6 +26,7 @@ afterEach(async()=>{await Promise.all(directories.splice(0).map(path=>rm(path,{r
 describe('TWIC source validation',()=> {
   it('finds the newest published PGN independently of row order',()=>{
     expect(latestTwic(row(1665)+row(1666)+row(1664))).toEqual({issue:1666,published:'2026-10-12',games:8734});
+    expect(latestTwic(row(1581).replace('<tr>', '')).issue).toBe(1581);
     expect(()=>latestTwic('<html>maintenance</html>')).toThrow('recognizable');
     expect(()=>latestTwic(row(1666).replace('twic1666g.zip','twic1665g.zip'))).toThrow();
   });
