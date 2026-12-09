@@ -69,6 +69,8 @@ import { gameColumns, type GameSort } from "./game-sort";
 import { FigurineMove } from "./FigurineMove";
 import type { StudyAccount } from "./lichess-study-auth";
 import { LichessStudyImport, type SavedStudy } from "./LichessStudyImport";
+import { DatabaseIcon } from "./DatabaseIcon";
+import { GameSourcePanel } from "./GameSourcePanel";
 import { gameSources, type OnlineProvider } from "./online-import";
 import { databaseFileAccept, prepareDatabaseFiles } from "./database-files";
 
@@ -334,6 +336,7 @@ export function App() {
   const filesRef = useRef<HTMLInputElement>(null),
     openingFiles = useRef(false),
     studyFilesRef = useRef<HTMLInputElement>(null),
+    collectionPgnRef = useRef<HTMLInputElement>(null),
     cancelRef = useRef<(() => void) | null>(null),
     playEngine = useRef<BrowserEngine | null>(null);
   const [importReport, setImportReport] = useState<any>(null);
@@ -1423,7 +1426,7 @@ export function App() {
       cancelRef.current = null;
     }
   }
-  async function importLichessStudy(title: string, file: File, signal: AbortSignal): Promise<SavedStudy> {
+  async function saveImportedStudy(title: string, file: File, signal: AbortSignal): Promise<SavedStudy> {
     setJob(true);
     setError("");
     setNotice("");
@@ -1454,6 +1457,25 @@ export function App() {
       throw error;
     } finally {
       setJob(false);
+    }
+  }
+  async function importCollectionPgn(file?: File) {
+    if (!file || job || loading || openingFiles.current) return;
+    openingFiles.current = true;
+    const controller = new AbortController();
+    cancelRef.current = () => controller.abort();
+    setProgress({ message: "Importing collection chapters…" });
+    try {
+      const name = file.name.replace(/\.pgn$/i, "").trim() || "Chess.com collection";
+      const study = await saveImportedStudy(name, file, controller.signal);
+      openImportedStudy(study);
+    } catch (error) {
+      if (controller.signal.aborted) setNotice("Collection import stopped.");
+      else handleError(error);
+    } finally {
+      openingFiles.current = false;
+      cancelRef.current = null;
+      setProgress(null);
     }
   }
   function openImportedStudy(study: SavedStudy) {
@@ -1989,7 +2011,7 @@ export function App() {
             </div>}
             {view === "library" && <div className="fb-actions">
               {inDatabase && collectionSelector}
-              {libraryView === "downloads" ? <button onClick={openAllDatabases}>All databases</button> : <button className="primary" onClick={openDownloads}>Get databases</button>}
+              {libraryView === "downloads" ? <button className="fb-db-action" onClick={openAllDatabases}><DatabaseIcon name="database"/>All databases</button> : <button className="primary" onClick={openDownloads}>Get databases</button>}
               {libraryView !== "downloads" && <button disabled={job || loading} onClick={() => createCollection(false)}>New database</button>}
               {libraryView !== "downloads" && <button disabled={job || loading} onClick={() => filesRef.current?.click()}>Import files</button>}
               {libraryView !== "downloads" && <details className="fb-menu fb-workspace-menu">
@@ -2483,67 +2505,59 @@ export function App() {
               <p>This preview address has its own storage. Open the original Freebase address in the browser profile you used to save your databases.</p>
               <a href={existingLibrary.href} target="_blank" rel="noreferrer">Open existing Freebase library</a>
             </div>}
-            <section className="fb-source-studies" aria-labelledby="fb-source-studies-title">
-              <div>
-                <h2 id="fb-source-studies-title">Lichess studies</h2>
-                <p>Bring a whole set of studies into your repertoire, with chapters, variations and notes.</p>
-                <button disabled={job || loading} onClick={() => setDialog("lichessStudy")}>Import Lichess studies <span aria-hidden="true">→</span></button>
-              </div>
-              <div className="fb-study-volumes" aria-hidden="true"><i/><i/><i/></div>
-            </section>
-            <section className="fb-database-source fb-database-file-source" aria-labelledby="fb-database-file-title">
-              <h2 id="fb-database-file-title">From your device</h2>
-              <button type="button" className="fb-database-drop" aria-label="Import files" disabled={job || loading}
-                data-dragging={draggingDatabaseFiles}
-                onClick={() => filesRef.current?.click()}
-                onDragOver={event => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "copy";
-                  setDraggingDatabaseFiles(true);
-                }}
-                onDragLeave={event => {
-                  if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+            <GameSourcePanel provider="lichess" disabled={job || loading} onGames={() => openDatabaseImport("lichess")}
+              onStudies={() => setDialog("lichessStudy")} />
+            <GameSourcePanel provider="chesscom" disabled={job || loading} onGames={() => openDatabaseImport("chesscom")}
+              onStudies={() => collectionPgnRef.current?.click()} />
+            <input ref={collectionPgnRef} type="file" hidden accept=".pgn,application/x-chess-pgn" aria-label="Chess.com collection PGN"
+              onChange={event => { void importCollectionPgn(event.target.files?.[0]); event.target.value = ""; }}/>
+            <div className="fb-local-sources">
+              <section className="fb-database-source fb-database-file-source" aria-labelledby="fb-database-file-title">
+                <h2 id="fb-database-file-title"><DatabaseIcon name="files"/>From your device</h2>
+                <button type="button" className="fb-database-drop" aria-label="Import files" disabled={job || loading}
+                  data-dragging={draggingDatabaseFiles}
+                  onClick={() => filesRef.current?.click()}
+                  onDragOver={event => {
+                    if (!event.dataTransfer.types.includes("Files")) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "copy";
+                    setDraggingDatabaseFiles(true);
+                  }}
+                  onDragLeave={event => {
+                    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+                      setDraggingDatabaseFiles(false);
+                  }}
+                  onDrop={event => {
+                    event.preventDefault();
                     setDraggingDatabaseFiles(false);
-                }}
-                onDrop={event => {
-                  event.preventDefault();
-                  setDraggingDatabaseFiles(false);
-                  void openFiles([...event.dataTransfer.files]);
-                }}>
-                <strong>Choose files</strong><span>or drag them here</span>
-              </button>
-              <p>PGN, EPD, ChessBase CBV or CBH, ZIP and PGN.GZ.</p>
-              <details><summary>Importing ChessBase CBH files?</summary><p>Select the CBH and its matching CBG, CBP and CBT files together.</p></details>
-            </section>
-            <section className="fb-database-source" aria-label="The Week in Chess">
-              <h2>The Week in Chess</h2>
-              <p>Weekly collections of recent tournament games.</p>
-              <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
-                onOpen={id => openCollection(id, "library")} onReady={async (twic) => {
-                  const current: Library[] = await db.request("libraries");
-                  setLibraries(current); setRevision(v => v + 1);
-                  // A fresh laptop opens the downloaded games. Existing games,
-                  // replay positions and edits keep their current workspace.
-                  if ((view === "board" || view === "library" && libraryView === "games") &&
-                      !job && !wsRef.current.dirty && !wsRef.current.record && wsRef.current.tree.nodes.length === 1 &&
-                      current.find(l => l.id === activeRef.current)?.name === "My games" &&
-                      current.filter(l => l.id !== twic.id).every(l => l.count === 0)) openCollection(twic.id, "library");
-                }} />
-            </section>
-            <section className="fb-database-source" aria-label="Lumbra’s Gigabase">
-              <h2>Lumbra’s Gigabase</h2>
-              <LumbrasDownload ready={!loading} library={lumbras} onChange={() => void refresh().catch(handleError)}
-                onOpen={id => openCollection(id, "library")} />
-            </section>
-            <section className="fb-database-source" aria-label="Online accounts">
-              <h2>Online accounts</h2>
-              <p>Create a database from a player’s recent games by username.</p>
-              <div className="fb-actions">
-                {(["lichess", "chesscom"] as const).map(provider => <button key={provider} disabled={job || loading}
-                  onClick={() => openDatabaseImport(provider)}>Import from {gameSources[provider].label}</button>)}
-              </div>
-            </section>
+                    void openFiles([...event.dataTransfer.files]);
+                  }}>
+                  <DatabaseIcon name="upload"/><span><strong>Choose files</strong> or drag them here</span>
+                </button>
+                <p>PGN, EPD, ChessBase CBV or CBH, ZIP and PGN.GZ.</p>
+                <details><summary>Importing ChessBase CBH files?</summary><p>Select the CBH and its matching CBG, CBP and CBT files together.</p></details>
+              </section>
+              <section className="fb-database-source" aria-label="The Week in Chess">
+                <h2><DatabaseIcon name="newspaper"/>The Week in Chess</h2>
+                <p>Weekly collections of recent tournament games.</p>
+                <TwicDownload ready={!loading} libraries={libraries} onChange={() => void refresh().catch(handleError)}
+                  onOpen={id => openCollection(id, "library")} onReady={async (twic) => {
+                    const current: Library[] = await db.request("libraries");
+                    setLibraries(current); setRevision(v => v + 1);
+                    // A fresh laptop opens the downloaded games. Existing games,
+                    // replay positions and edits keep their current workspace.
+                    if ((view === "board" || view === "library" && libraryView === "games") &&
+                        !job && !wsRef.current.dirty && !wsRef.current.record && wsRef.current.tree.nodes.length === 1 &&
+                        current.find(l => l.id === activeRef.current)?.name === "My games" &&
+                        current.filter(l => l.id !== twic.id).every(l => l.count === 0)) openCollection(twic.id, "library");
+                  }} />
+              </section>
+              <section className="fb-database-source" aria-label="Lumbra’s Gigabase">
+                <h2><DatabaseIcon name="database"/>Lumbra’s Gigabase</h2>
+                <LumbrasDownload ready={!loading} library={lumbras} onChange={() => void refresh().catch(handleError)}
+                  onOpen={id => openCollection(id, "library")} />
+              </section>
+            </div>
           </div>
           {view === "library" && inDatabase && <nav className="fb-library-tabs" aria-label="Library views">
             {libraryViews.map(item => <button key={item.id} aria-pressed={libraryView === item.id}
@@ -3148,7 +3162,7 @@ export function App() {
               </label>
               <button className="primary" type="submit" disabled={job || !title.trim()}>Create</button>
             </form>}
-            {dialog === "lichessStudy" && <LichessStudyImport onImport={importLichessStudy} onOpen={openImportedStudy} account={studyAccount} setAccount={setStudyAccount} />}
+            {dialog === "lichessStudy" && <LichessStudyImport onImport={saveImportedStudy} onOpen={openImportedStudy} account={studyAccount} setAccount={setStudyAccount} />}
             {dialog === "pattern" && <PatternSearch fen={node.fen} value={search.scout} onCancel={() => setDialog(null)} onApply={(scout) => { setDialog(null); setFilter({ ...search, scout }); }} />}
             {dialog === "jumpGame" && <form onSubmit={(event) => {
               event.preventDefault(); const index = Number(jumpGame) - 1;

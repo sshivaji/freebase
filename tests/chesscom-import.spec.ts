@@ -112,3 +112,21 @@ test("Stop cancels a monthly download and a retry can import", async ({ page }) 
   await expect(page.getByRole("status")).toContainText("1 games imported");
   await expect(page.locator(".fb-db")).toHaveCount(2);
 });
+
+test("the Chess.com panel opens a collection PGN as a local study with annotated chapters", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#fb-sidebar").getByRole("button", { name: "Get databases" }).click();
+  const panel = page.getByRole("region", { name: "Chess.com", exact: true });
+  await expect(panel.getByRole("button", { name: "Import games from Chess.com" })).toBeEnabled();
+  const chooser = page.waitForEvent("filechooser");
+  await panel.getByRole("button", { name: "Import collection PGN" }).click();
+  const pgn = games(2).map((game, index) => game.pgn.replace("1. e4", index ? "1. e4" : "1. e4 {Keep the center flexible.} (1. d4 d5)")).join("\n\n");
+  await (await chooser).setFiles({ name: "Rapid preparation.pgn", mimeType: "application/x-chess-pgn", buffer: Buffer.from(pgn) });
+  const chapters = page.getByRole("region", { name: "Repertoire chapters" });
+  await expect(chapters.getByRole("heading", { name: "Rapid preparation" })).toBeVisible();
+  await expect(chapters.locator(".fb-chapter-name")).toHaveCount(2);
+  await page.reload();
+  await chapters.locator(".fb-chapter-name").first().click();
+  await expect(page.locator(".fb-notation")).toContainText("Keep the center flexible.");
+  await expect(page.locator(".fb-notation").getByRole("button", { name: "1. d4", exact: true })).toBeVisible();
+});

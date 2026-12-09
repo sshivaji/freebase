@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DatabaseIcon } from './DatabaseIcon';
 import { DatabaseClient } from './database';
 import type { Library } from './model';
 import { sharedLibrary } from './existing-library';
@@ -127,14 +128,14 @@ export function TwicDownload({ ready, libraries, onReady, onChange, onOpen }: {
   },[ready,enabled]);
   return <section className="fb-twic" aria-label="TWIC games">
     <div className="fb-twic-title">
-      {selected && <button className="primary" onClick={()=>onOpen(selected.id)}>Open TWIC {selected.twic!.issue}</button>}
-      {busy ? <button onClick={stop}>Pause TWIC</button>
+      {selected && <button className="primary" onClick={()=>onOpen(selected.id)}><DatabaseIcon name="open"/>Open TWIC {selected.twic!.issue}</button>}
+      {busy ? <button onClick={stop}><DatabaseIcon name="pause"/>Pause TWIC</button>
         : !unavailable && <button className={selected ? undefined : 'primary'} disabled={!ready} onClick={()=>void start()}>
-          {failed ? 'Retry TWIC' : selected ? 'Check for newer issue' : 'Download latest issue'}
+          <DatabaseIcon name={failed || selected ? "refresh" : "download"}/>{failed ? 'Retry TWIC' : selected ? 'Check for newer issue' : 'Download latest issue'}
         </button>}
     </div>
     {message && <p aria-live="polite">{message}</p>}
-    {unavailable && <p>Download a PGN ZIP or CBV from the archive, then drop it above.</p>}
+    {unavailable && <p>Download a PGN ZIP or CBV from the archive, then open it under From your device.</p>}
     {!unavailable && <label><input type="checkbox" checked={enabled} onChange={e=> {
       const value=e.target.checked;try {localStorage.setItem(preference,String(value));} catch {/* Optional preference. */}
       setEnabled(value);

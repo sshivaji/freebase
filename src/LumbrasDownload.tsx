@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DatabaseIcon } from "./DatabaseIcon";
 import { DatabaseClient, type Progress } from './database';
 import { LUMBRAS_PGN } from './existing-library';
 import type { Library } from './model';
@@ -96,12 +97,12 @@ export function LumbrasDownload({ ready, library, onChange, onOpen }: {
   }, [ready, enabled]);
 
   return <div className="fb-lumbras-install">
-    <p>Recent over-the-board tournament games. Downloads and indexes on this device.</p>
+    <p>Over-the-board tournament games, indexed on this device.</p>
     <div className="fb-actions">
-      {library && <button className="primary" onClick={() => onOpen(library.id)}>Open {library.name}</button>}
-      {busy ? <button onClick={stop}>Pause Lumbra download</button>
+      {library && <button className="primary" onClick={() => onOpen(library.id)}><DatabaseIcon name="open"/><span>Open {library.name}</span></button>}
+      {busy ? <button onClick={stop}><DatabaseIcon name="pause"/>Pause Lumbra download</button>
         : <button className={library ? undefined : 'primary'} disabled={!ready} onClick={() => void install()}>
-          {failed ? 'Retry Lumbra download' : library?.lumbras?.sha256 ? 'Check for Lumbra updates' : 'Download latest OTB games'}
+          <DatabaseIcon name={failed || library?.lumbras?.sha256 ? "refresh" : "download"}/>{failed ? 'Retry Lumbra download' : library?.lumbras?.sha256 ? 'Check for Lumbra updates' : 'Download latest OTB games'}
         </button>}
     </div>
     {status && <p role={failed ? 'alert' : 'status'}>{status.message}

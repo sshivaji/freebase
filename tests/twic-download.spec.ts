@@ -129,9 +129,10 @@ test('database downloads are reachable from the board alongside unpinned saved l
   await expect(page.getByRole('link',{name:'TWIC archive',exact:true})).toHaveAttribute('href','https://theweekinchess.com/twic');
   await expect(page.getByRole('link',{name:'Lumbra’s PGN downloads',exact:true})).toHaveAttribute('href','https://lumbrasgigabase.com/en/download-area-en/');
   await expect(page.getByRole('button',{name:'Import files',exact:true})).toBeVisible();
-  const accounts = page.getByRole('region',{name:'Online accounts',exact:true});
   for (const site of ['Lichess', 'Chess.com']) {
-    await accounts.getByRole('button',{name:`Import from ${site}`,exact:true}).click();
+    const panel = page.getByRole('region', {name: site, exact: true});
+    await expect(panel.getByRole('button', {name: site === 'Lichess' ? 'Import Lichess studies' : 'Import collection PGN'})).toBeVisible();
+    await panel.getByRole('button', {name: `Import games from ${site}`, exact: true}).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('textbox',{name:`${site} username`,exact:true})).toBeVisible();
     await dialog.getByRole('button',{name:'Cancel',exact:true}).click();

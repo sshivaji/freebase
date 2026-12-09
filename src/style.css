@@ -1770,52 +1770,77 @@ tr:hover td {
 .fb-collection-menu { margin: 8px 7px 0 0; }
 .fb-collection-menu > summary { padding: 4px 8px; border-color: transparent; }
 .fb-collection-menu > div { min-width: 143px; }
-.fb-database-sources { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-.fb-database-source, .fb-existing-library, .fb-source-studies {
-  min-width: 0; border: 1px solid var(--border); border-radius: 14px; padding: clamp(18px, 2vw, 28px); background: var(--paper);
+.fb-database-sources { container-type: inline-size; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.fb-db-icon { display: inline-block; flex: none; vertical-align: middle; }
+.fb-provider-panel, .fb-local-sources, .fb-existing-library { min-width: 0; border: 1px solid #d6dbd0; border-radius: 14px; background: var(--paper); }
+.fb-provider-panel { overflow: hidden; --provider-ink: #3b6257; --provider-tint: #e9f1eb; }
+.fb-provider-panel[data-provider="chesscom"] { --provider-ink: #4b662d; --provider-tint: #f0f3e6; }
+.fb-provider-panel header {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 16px;
+  min-height: 92px; padding: 16px clamp(18px, 2.1vw, 32px); background: #283f36; color: #fffaf0;
 }
-.fb-database-source { grid-column: span 2; }
-.fb-database-source h2 { margin: 0 0 10px; font-size: 19px; letter-spacing: -.035em; }
-.fb-database-source p, .fb-existing-library p { margin: 8px 0 15px; font-size: 14px; }
-.fb-source-studies, .fb-database-file-source { grid-column: span 3; }
-.fb-source-studies {
-  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
-  color: #fff9e9; background: #243d34; border-color: #263d34; min-height: 210px;
+.fb-provider-panel header::after {
+  content: ""; position: absolute; z-index: -1; inset: 0 0 0 38%;
+  background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) right center / 46px 46px;
+  opacity: .11; mask-image: linear-gradient(90deg, transparent, #000);
 }
-.fb-source-studies > div:first-child { max-width: 68%; z-index: 1; }
-.fb-source-studies h2 { margin: 0; font: 500 clamp(29px, 2.7vw, 44px)/1.1 Georgia, serif; letter-spacing: -.045em; }
-.fb-source-studies p { color: #e0e8d8; line-height: 1.5; font-size: 15px; margin: 10px 0 19px; max-width: 38ch; }
-.fb-source-studies button { background: #f6ead0; color: #25392e; border-color: #f6ead0; font-weight: 650; padding: 9px 13px; }
-.fb-source-studies button:not(:disabled):hover { background: #fff8e6; }
-.fb-source-studies button span { margin-left: 8px; }
-.fb-study-volumes { position: absolute; right: 4%; bottom: 9%; width: 23%; max-width: 135px; aspect-ratio: .72; transform: rotate(9deg); }
-.fb-study-volumes i { position: absolute; inset: 0; border-radius: 3px 7px 6px 3px; border-left: 5px solid #0002; box-shadow: 0 4px 8px #112a2540; }
-.fb-study-volumes i:first-child { background: #bb975b; transform: translate(-13%, 1%) rotate(-14deg); }
-.fb-study-volumes i:nth-child(2) { background: #92a995; transform: translate(-7%, -2%) rotate(-7deg); }
-.fb-study-volumes i:last-child {
-  overflow: hidden; background: #efe5ce url("./assets/providers/lichess.svg") center 43% / 47% auto no-repeat;
+.fb-provider-panel[data-provider="chesscom"] header { background: #dfebcd; color: #283f21; }
+.fb-provider-panel h2 { margin: 0; font-size: clamp(23px, 2.4vw, 33px); letter-spacing: -.045em; }
+.fb-provider-logo { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 13px; background: #fffaf0; }
+.fb-provider-logo img { width: 33px; height: 33px; }
+.fb-provider-panel[data-provider="chesscom"] .fb-provider-logo { background: #273b27; }
+.fb-provider-actions { padding: 4px 16px; }
+.fb-provider-actions button {
+  display: flex; align-items: center; gap: 13px; width: 100%; padding: 16px 8px; border: 0;
+  background: transparent; text-align: left; white-space: normal;
 }
-.fb-study-volumes i:last-child::after {
-  content: ""; position: absolute; inset: auto 0 6%; height: 15%;
-  background: repeating-conic-gradient(#ddcfb3 0 25%, transparent 0 50%) 0 0 / 16px 16px;
-}
+.fb-provider-actions button + button { border-top: 1px solid #e1e5db; border-radius: 0; }
+.fb-provider-actions button:not(:disabled):hover { background: var(--provider-tint); }
+.fb-provider-actions button:focus-visible { outline-offset: -3px; }
+.fb-provider-actions button > .fb-db-icon:first-child { width: 34px; height: 34px; padding: 7px; border-radius: 9px; color: var(--provider-ink); background: var(--provider-tint); }
+.fb-provider-actions button > .fb-db-icon:last-child { width: 15px; margin-left: auto; color: var(--provider-ink); }
+.fb-provider-actions strong, .fb-provider-actions small { display: block; }
+.fb-provider-actions strong { font-size: 16px; }
+.fb-provider-actions small { color: var(--muted); font-size: 13px; line-height: 1.45; margin-top: 3px; }
+.fb-local-sources, .fb-existing-library { grid-column: 1 / -1; }
+.fb-local-sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 22px; }
+.fb-database-source { min-width: 0; padding: 2px clamp(16px, 1.6vw, 26px); }
+.fb-database-source + .fb-database-source { border-left: 1px solid var(--border); }
+.fb-database-source h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: clamp(16px, 1.4vw, 20px); letter-spacing: -.035em; }
+.fb-database-source h2 .fb-db-icon { width: 34px; height: 34px; padding: 7px; border-radius: 8px; background: #e8eef0; color: #486778; }
+.fb-database-file-source h2 .fb-db-icon { background: #ebefe5; color: #4c6042; }
+.fb-database-source:last-child h2 .fb-db-icon { background: #f5ecdd; color: #806034; }
+.fb-database-source p, .fb-existing-library p { margin: 8px 0 12px; font-size: 13px; line-height: 1.5; }
+.fb-database-source button, .fb-db-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: normal; overflow-wrap: anywhere; }
+.fb-db-action .fb-db-icon, .fb-database-source button .fb-db-icon { width: 16px; height: 16px; }
 .fb-database-drop {
-  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; width: 100%; min-height: 68px;
-  padding: 14px; border: 1px dashed #94a397; background: #f3f6ef; color: var(--accent); border-radius: 8px;
+  width: 100%; min-height: 56px; padding: 12px; border: 1px dashed #94a397; background: #f3f6ef; color: var(--accent); border-radius: 8px;
 }
 .fb-database-drop:not(:disabled):hover, .fb-database-drop[data-dragging="true"] { background: #e4eee1; border-color: var(--accent); }
 .fb-database-drop span, .fb-database-file-source details { color: var(--muted); font-size: 13px; }
+.fb-database-drop strong { color: var(--accent); }
 .fb-database-file-source summary { cursor: pointer; }
-.fb-database-source:not(.fb-database-file-source) h2::before { content: ""; display: block; width: 34px; height: 3px; margin: 0 0 16px; background: #82978a; }
-.fb-database-source[aria-label="Lumbra’s Gigabase"] h2::before { background: #b59661; }
-.fb-database-source[aria-label="Online accounts"] h2::before { background: #8a9da8; }
-.fb-database-source .fb-twic { padding: 0; border: 0; margin: 10px 0 0; }
+.fb-database-source .fb-twic { padding: 0; border: 0; margin: 10px 0 0; font-size: 13px; }
 .fb-database-source .fb-twic-title, .fb-database-source .fb-actions { justify-content: flex-start; flex-wrap: wrap; }
-.fb-database-source button { white-space: normal; overflow-wrap: anywhere; }
 .fb-database-source label:has(input[type="checkbox"]) { display: flex; flex-flow: row; align-items: baseline; gap: 7px; margin: 13px 0 9px; }
 .fb-database-source input[type="checkbox"] { width: auto; margin: 0; }
-.fb-lumbras-install { margin-top: 10px; }
-.fb-existing-library { grid-column: 1 / -1; }
+.fb-existing-library { padding: 16px; }
+@container (max-width: 800px) {
+  .fb-local-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; }
+  .fb-database-source { padding: 18px; }
+  .fb-database-file-source { grid-column: 1 / -1; border-bottom: 1px solid var(--border); }
+  .fb-database-file-source + .fb-database-source { border-left: 0; }
+}
+@container (max-width: 575px) {
+  .fb-provider-panel { grid-column: 1 / -1; }
+  .fb-provider-panel header { min-height: 70px; padding: 12px 18px; }
+  .fb-provider-logo { width: 42px; height: 42px; }
+  .fb-provider-logo img { width: 27px; height: 27px; }
+  .fb-provider-actions button { padding-block: 12px; }
+  .fb-local-sources { display: block; }
+  .fb-database-source + .fb-database-source { border-left: 0; border-top: 1px solid var(--border); }
+  .fb-database-file-source { border-bottom: 0; }
+}
 .fb-repertoire-chapters { margin-top: 19px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); }
 .fb-repertoire-chapters .fb-section-head { flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .fb-repertoire-chapters .fb-section-head h2 { margin: 0; }
@@ -1828,8 +1853,6 @@ tr:hover td {
 @media (max-width: 1000px) {
   .fb-shell { grid-template-columns: 174px minmax(0, 1fr); }
   .fb-shell .fb-study { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; }
-  .fb-database-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fb-database-source, .fb-source-studies { grid-column: span 1; }
 }
 @media (max-width: 760px) {
   .fb-shell, .fb-shell[data-collapsed="true"] { display: block; min-height: calc(100dvh - 47px); }
@@ -1845,7 +1868,6 @@ tr:hover td {
 }
 @media (max-width: 620px) {
   .fb-shell .fb-study { display: flex; flex-direction: column; }
-  .fb-database-sources { grid-template-columns: minmax(0, 1fr); }
   .fb-board-column, .fb-analysis-column { width: 100%; max-width: 500px; margin-inline: auto; }
   .fb-preview-layout.has-preview { display: flex; flex-direction: column-reverse; }
   .fb-preview-layout > * { width: 100%; }
